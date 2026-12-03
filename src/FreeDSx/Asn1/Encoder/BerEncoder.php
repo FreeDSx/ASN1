@@ -1693,13 +1693,11 @@ class BerEncoder implements EncoderInterface
                 $bytes[$i] = ~$bytes[$i];
             }
         }
-        $int = hexdec(bin2hex($bytes));
-
-        $isBigInt = is_float($int);
+        $significant = ltrim($bytes, "\x00");
+        $isBigInt = strlen($significant) > PHP_INT_SIZE
+            || (strlen($significant) === PHP_INT_SIZE && (ord($significant[0]) & 0x80));
         $this->throwIfBigIntGmpNeeded($isBigInt);
-        if ($isBigInt) {
-            $int = gmp_import($bytes);
-        }
+        $int = $isBigInt ? gmp_import($bytes) : hexdec(bin2hex($bytes));
         $bytes = null;
 
         # Complete Two's Complement by adding 1 and turning it negative...
