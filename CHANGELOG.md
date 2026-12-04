@@ -1,6 +1,10 @@
 CHANGELOG
 =========
 
+0.4.9 (2026-12-04)
+------------------
+* Fix a PHP 8.6 notice with hexdec (@jonathan-lewerissa).
+
 0.4.8 (2024-10-13)
 ------------------
 * Update method signature for Asn1::integer to allow numeric strings (for big ints). The underlying code already supports it.
