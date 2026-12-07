@@ -52,6 +52,7 @@ use FreeDSx\Asn1\Type\UtcTimeType;
 use FreeDSx\Asn1\Type\Utf8StringType;
 use FreeDSx\Asn1\Type\VideotexStringType;
 use FreeDSx\Asn1\Type\VisibleStringType;
+use Throwable;
 
 use function bin2hex;
 use function bindec;
@@ -225,12 +226,20 @@ class BerEncoder implements EncoderInterface
         array $tagMap = [],
     ): AbstractType {
         $this->startEncoding($binary, $tagMap);
-        if ($this->maxLen === 0) {
-            throw new InvalidArgumentException('The data to decode cannot be empty.');
-        } elseif ($this->maxLen === 1) {
-            throw new PartialPduException('Received only 1 byte of data.');
+
+        // this try catch is inline for performance reasons.
+        try {
+            if ($this->maxLen === 0) {
+                throw new InvalidArgumentException('The data to decode cannot be empty.');
+            } elseif ($this->maxLen === 1) {
+                throw new PartialPduException('Received only 1 byte of data.');
+            }
+            $type = $this->decodeRoot();
+        } catch (Throwable $e) {
+            $this->releaseInput();
+
+            throw $e;
         }
-        $type = $this->decodeRoot();
         $this->stopEncoding();
 
         return $type;
@@ -248,15 +257,23 @@ class BerEncoder implements EncoderInterface
     ): AbstractType {
         $lastPos = $this->lastPos;
         $this->startEncoding($type->getValue(), $tagMap);
-        $newType = $this->decodeContent(
-            $tagType,
-            $type->getTagNumber(),
-            $type->getTagClass(),
-            $type->getIsConstructed(),
-            $this->maxLen,
-        );
-        if ($this->validatesDecodedTypes) {
-            $this->validateDecodedType($newType);
+
+        // this try catch is inline for performance reasons.
+        try {
+            $newType = $this->decodeContent(
+                $tagType,
+                $type->getTagNumber(),
+                $type->getTagClass(),
+                $type->getIsConstructed(),
+                $this->maxLen,
+            );
+            if ($this->validatesDecodedTypes) {
+                $this->validateDecodedType($newType);
+            }
+        } catch (Throwable $e) {
+            $this->releaseInput();
+
+            throw $e;
         }
         $this->stopEncoding();
         $this->lastPos = $lastPos;
@@ -1502,6 +1519,15 @@ class BerEncoder implements EncoderInterface
      * @throws EncoderException
      */
     protected function validateDecodedType(AbstractType $type): void {}
+
+    /**
+     * A failed decode must not keep the caller's buffer.
+     */
+    private function releaseInput(): void
+    {
+        $this->tmpTagMap = [];
+        $this->binary = null;
+    }
 
     /**
      * Decodes a tag number in the high-tag-number form, held to its shortest encoding as X.690 8.1.2 requires.

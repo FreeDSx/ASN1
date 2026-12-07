@@ -18,6 +18,7 @@ use DateTimeZone;
 use FreeDSx\Asn1\Encoder\BerEncoder;
 use FreeDSx\Asn1\Encoder\EncoderOptions;
 use FreeDSx\Asn1\Exception\EncoderException;
+use FreeDSx\Asn1\Exception\InvalidArgumentException;
 use FreeDSx\Asn1\Exception\PartialPduException;
 use FreeDSx\Asn1\Exception\PduDepthException;
 use FreeDSx\Asn1\Exception\PduElementsException;
@@ -206,6 +207,80 @@ final class BerEncoderTest extends TestCase
         self::assertEquals(
             new SequenceType(new SequenceType()),
             $subject->decode(hex2bin('30023000')),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{EncoderOptions, ?int}>
+     */
+    public static function failedDecodeProvider(): iterable
+    {
+        yield 'a partial PDU' => [
+            new EncoderOptions(),
+            6,
+        ];
+        yield 'a PDU past the max length' => [
+            new EncoderOptions(maxLength: 8),
+            null,
+        ];
+        yield 'a PDU past the max elements' => [
+            new EncoderOptions(maxElements: 2),
+            null,
+        ];
+    }
+
+    #[DataProvider('failedDecodeProvider')]
+    public function test_a_failed_decode_does_not_keep_the_callers_buffer(
+        EncoderOptions $options,
+        ?int $length,
+    ): void {
+        $subject = new BerEncoder($options);
+        $buffer = substr(
+            $subject->encode(new SequenceType(
+                new OctetStringType('foo'),
+                new OctetStringType('bar'),
+                new OctetStringType('baz'),
+            )),
+            0,
+            $length,
+        );
+        $before = self::zvalOf($buffer);
+
+        try {
+            $subject->decode($buffer);
+            self::fail('The decode should have failed.');
+        } catch (EncoderException) {
+        }
+
+        self::assertSame(
+            [false, $before],
+            [str_contains($before, 'interned'), self::zvalOf($buffer)],
+        );
+    }
+
+    public function test_a_failed_complete_does_not_keep_the_value_it_was_given(): void
+    {
+        $subject = new BerEncoder(new EncoderOptions(maxDepth: 2));
+        $value = (string) hex2bin('30023000');
+        $before = self::zvalOf($value);
+
+        try {
+            $subject->complete(
+                new IncompleteType(
+                    $value,
+                    0,
+                    AbstractType::TAG_CLASS_CONTEXT_SPECIFIC,
+                    true,
+                ),
+                AbstractType::TAG_TYPE_SEQUENCE,
+            );
+            self::fail('The complete should have failed.');
+        } catch (PduDepthException) {
+        }
+
+        self::assertSame(
+            [false, $before],
+            [str_contains($before, 'interned'), self::zvalOf($value)],
         );
     }
 
@@ -1870,6 +1945,13 @@ final class BerEncoderTest extends TestCase
         );
     }
 
+    public function test_it_should_throw_an_invalid_argument_exception_without_any_data(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->subject->decode('');
+    }
+
     public function test_it_should_throw_a_partial_pdu_exception_with_only_a_byte_of_data(): void
     {
         $this->expectException(PartialPduException::class);
@@ -2740,5 +2822,16 @@ final class BerEncoderTest extends TestCase
             $this->subject->encode(new SequenceType(new IntegerType(7), $octet)),
             $this->subject->encode(new SequenceType(new IntegerType(7), new RawType($preEncoded))),
         );
+    }
+
+    /**
+     * The engine's view of a string, whose reference count shows whether anything else still holds it.
+     */
+    private static function zvalOf(string $value): string
+    {
+        ob_start();
+        debug_zval_dump($value);
+
+        return (string) ob_get_clean();
     }
 }
