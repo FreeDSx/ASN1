@@ -122,6 +122,11 @@ class BerEncoder implements EncoderInterface
     private const OID_CACHE_MAX = 1024;
 
     /**
+     * Incomplete parts this long or longer share their buffer instead of copying it.
+     */
+    private const SHARED_PART_LENGTH = 1024;
+
+    /**
      * Why a root PDU is partial when its high tag number has not reached its last octet.
      */
     private const TAG_NUMBER_NOT_ENDED
@@ -256,7 +261,13 @@ class BerEncoder implements EncoderInterface
         array $tagMap = [],
     ): AbstractType {
         $lastPos = $this->lastPos;
-        $this->startEncoding($type->getValue(), $tagMap);
+        $this->startEncoding(
+            $type->getBuffer(),
+            $tagMap,
+        );
+        // Decoded in place, bounded to the part.
+        $this->pos = $type->getOffset();
+        $this->maxLen = $this->pos + $type->getLength();
 
         // this try catch is inline for performance reasons.
         try {
@@ -265,7 +276,7 @@ class BerEncoder implements EncoderInterface
                 $type->getTagNumber(),
                 $type->getTagClass(),
                 $type->getIsConstructed(),
-                $this->maxLen,
+                $type->getLength(),
             );
             if ($this->validatesDecodedTypes) {
                 $this->validateDecodedType($newType);
@@ -501,12 +512,26 @@ class BerEncoder implements EncoderInterface
             ? $tagNumber
             : ($this->tmpTagMap[$class][$tagNumber] ?? null);
         if ($tagType === null) {
-            $type = new IncompleteType(
-                substr($this->binary, $this->pos, $length),
-                $tagNumber,
-                $class,
-                $isConstructed,
-            );
+            // A small part is cheaper to copy than to share.
+            $type = $length < self::SHARED_PART_LENGTH
+                ? new IncompleteType(
+                    substr(
+                        (string) $this->binary,
+                        $this->pos,
+                        $length,
+                    ),
+                    $tagNumber,
+                    $class,
+                    $isConstructed,
+                )
+                : IncompleteType::within(
+                    (string) $this->binary,
+                    $this->pos,
+                    $length,
+                    $tagNumber,
+                    $class,
+                    $isConstructed,
+                );
             $this->pos += $length;
         } else {
             $type = $this->decodeContent(
@@ -1392,12 +1417,25 @@ class BerEncoder implements EncoderInterface
 
             # Checked before the switch, as its loose comparison would match a null case to tag 0.
             if ($tagType === null) {
-                $type = new IncompleteType(
-                    substr($binary, $pos, $length),
-                    $tagNumber,
-                    $class,
-                    $isConstructed,
-                );
+                $type = $length < self::SHARED_PART_LENGTH
+                    ? new IncompleteType(
+                        substr(
+                            $binary,
+                            $pos,
+                            $length,
+                        ),
+                        $tagNumber,
+                        $class,
+                        $isConstructed,
+                    )
+                    : IncompleteType::within(
+                        $binary,
+                        $pos,
+                        $length,
+                        $tagNumber,
+                        $class,
+                        $isConstructed,
+                    );
             } else {
                 $this->pos = $pos;
                 switch ($tagType) {
