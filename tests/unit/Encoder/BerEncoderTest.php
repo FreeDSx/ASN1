@@ -2065,6 +2065,129 @@ final class BerEncoderTest extends TestCase
         );
     }
 
+    public function test_it_should_complete_a_large_type_in_place_within_the_buffer_it_was_found_in(): void
+    {
+        $tagged = (new SequenceType(
+            new BooleanType(true),
+            new OctetStringType(str_repeat(
+                'a',
+                2000,
+            )),
+        ))
+            ->setTagClass(AbstractType::TAG_CLASS_CONTEXT_SPECIFIC)
+            ->setTagNumber(0);
+        $found = $this->subject->decode($this->subject->encode(new SequenceType(
+            $tagged,
+            new OctetStringType('z'),
+        )))->getChild(0);
+        self::assertInstanceOf(
+            IncompleteType::class,
+            $found,
+        );
+
+        self::assertSame(
+            [8, 2007],
+            [$found->getOffset(), $found->getLength()],
+        );
+        self::assertEquals(
+            $tagged,
+            $this->subject->complete(
+                $found,
+                AbstractType::TAG_TYPE_SEQUENCE,
+            ),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{int, int}>
+     */
+    public static function sharedPartLengthProvider(): iterable
+    {
+        yield 'a part one byte short of being shared' => [1023, 0];
+        yield 'a part long enough to be shared' => [1024, 4];
+    }
+
+    #[DataProvider('sharedPartLengthProvider')]
+    public function test_it_should_share_a_part_found_at_the_root_only_once_it_is_long_enough(
+        int $length,
+        int $offset,
+    ): void {
+        $found = $this->subject->decode($this->subject->encode(
+            (new OctetStringType(str_repeat(
+                'a',
+                $length,
+            )))
+                ->setTagClass(AbstractType::TAG_CLASS_CONTEXT_SPECIFIC)
+                ->setTagNumber(1),
+        ));
+        self::assertInstanceOf(
+            IncompleteType::class,
+            $found,
+        );
+
+        self::assertSame(
+            [$offset, $length],
+            [$found->getOffset(), $found->getLength()],
+        );
+    }
+
+    public function test_it_should_refuse_a_child_running_past_a_large_type_while_its_buffer_carries_on(): void
+    {
+        $found = $this->subject->decode(
+            hex2bin('30820455' . 'a082044c' . '04820449') . str_repeat(
+                'a',
+                1096,
+            ) . hex2bin('0403616263'),
+        )->getChild(0);
+        self::assertInstanceOf(
+            IncompleteType::class,
+            $found,
+        );
+
+        $this->expectException(EncoderException::class);
+        $this->expectExceptionMessage('The expected byte length was 1097, but received 1096.');
+
+        $this->subject->complete(
+            $found,
+            AbstractType::TAG_TYPE_SEQUENCE,
+        );
+    }
+
+    public function test_completing_nested_types_found_within_one_buffer_does_not_copy_it_at_each_level(): void
+    {
+        $value = str_repeat(
+            'a',
+            1_048_576,
+        );
+        $type = new OctetStringType($value);
+        for ($i = 0; $i < 29; $i++) {
+            $type = (new SequenceType($type))
+                ->setTagClass(AbstractType::TAG_CLASS_CONTEXT_SPECIFIC)
+                ->setTagNumber(0);
+        }
+        $bytes = $this->subject->encode($type);
+        unset($type);
+
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $levels = [$this->subject->decode($bytes)];
+        while (($level = end($levels)) instanceof IncompleteType) {
+            $levels[] = $this->subject->complete(
+                $level,
+                AbstractType::TAG_TYPE_SEQUENCE,
+            )->getChild(0);
+        }
+
+        self::assertLessThan(
+            4 * strlen($value),
+            memory_get_peak_usage() - $before,
+        );
+        self::assertSame(
+            $value,
+            end($levels)?->getValue(),
+        );
+    }
+
     public function test_it_should_decode_a_high_tag_number_properly(): void
     {
         self::assertEquals(
