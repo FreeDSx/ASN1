@@ -56,6 +56,7 @@ use Throwable;
 
 use function bin2hex;
 use function bindec;
+use function checkdate;
 use function chr;
 use function count;
 use function decbin;
@@ -1065,6 +1066,7 @@ class BerEncoder implements EncoderInterface
             $tzFormat = $matches[$matchMap['timezone']] === 'Z' ? AbstractTimeType::TZ_UTC : AbstractTimeType::TZ_DIFF;
             $format .= 'T';
         }
+        $this->validateDateValues($matches, $matchMap);
         $this->validateDateFormat($matches, $matchMap);
 
         $dateTime = DateTime::createFromFormat($format, $bytes);
@@ -1557,6 +1559,32 @@ class BerEncoder implements EncoderInterface
      * @throws EncoderException
      */
     protected function validateDecodedType(AbstractType $type): void {}
+
+    /**
+     * A DateTime rolls a value past its range over into the next unit instead of refusing it, so check them up front.
+     *
+     * @param array<int, string> $matches
+     * @param array<string, int> $matchMap
+     *
+     * @throws EncoderException
+     */
+    private function validateDateValues(
+        array $matches,
+        array $matchMap,
+    ): void {
+        # The leap years repeat every 400 years. This keeps them for a year of 0 or of two digits, for use in checkdate.
+        $year = 400 + ((int) $matches[$matchMap['year']] % 400);
+
+        if (
+            !checkdate((int) $matches[$matchMap['month']], (int) $matches[$matchMap['day']], $year)
+            || (int) $matches[$matchMap['hours']] > 23
+            || (int) ($matches[$matchMap['minutes']] ?? 0) > 59
+            # A value of 60 is a leap second.
+            || (int) ($matches[$matchMap['seconds']] ?? 0) > 60
+        ) {
+            throw new EncoderException('The datetime has a value that is out of range and cannot be decoded.');
+        }
+    }
 
     /**
      * A failed decode must not keep the caller's buffer.

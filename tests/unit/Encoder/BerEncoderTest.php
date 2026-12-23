@@ -1553,6 +1553,54 @@ final class BerEncoderTest extends TestCase
         $this->subject->decode(hex2bin('170d') . '181106240627Z');
     }
 
+    #[DataProvider('outOfRangeTimeProvider')]
+    public function test_it_should_not_accept_decoding_a_time_with_a_value_out_of_range(
+        string $tag,
+        string $time,
+    ): void {
+        $this->expectException(EncoderException::class);
+        $this->expectExceptionMessage('The datetime has a value that is out of range and cannot be decoded.');
+
+        $this->subject->decode($tag . chr(strlen($time)) . $time);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function outOfRangeTimeProvider(): array
+    {
+        return [
+            'generalized time, month 13' => ["\x18", '20231301120000Z'],
+            'generalized time, month 0' => ["\x18", '20230001120000Z'],
+            'generalized time, day 0' => ["\x18", '20230100120000Z'],
+            'generalized time, February 29 outside of a leap year' => ["\x18", '20230229120000Z'],
+            'generalized time, hour 25' => ["\x18", '2023010125Z'],
+            'generalized time, minute 60' => ["\x18", '202301011260Z'],
+            'generalized time, second 61' => ["\x18", '20230101120061Z'],
+            'utc time, February 30' => ["\x17", '230230120000Z'],
+            'utc time, minute 60' => ["\x17", '2301011260Z'],
+        ];
+    }
+
+    public function test_it_should_accept_decoding_the_edges_of_the_time_ranges(): void
+    {
+        $times = [
+            '20240229235959Z' => '2024-02-29 23:59:59',
+            '00000101000000Z' => '0000-01-01 00:00:00',
+            '20161231235960Z' => '2017-01-01 00:00:00',
+        ];
+        foreach ($times as $time => $expected) {
+            self::assertEquals(
+                new DateTime($expected, new DateTimeZone('UTC')),
+                $this->subject->decode("\x18" . chr(strlen($time)) . $time)->getValue(),
+            );
+        }
+        self::assertEquals(
+            new DateTime('2000-02-29 12:00:00', new DateTimeZone('UTC')),
+            $this->subject->decode("\x17\x0d" . '000229120000Z')->getValue(),
+        );
+    }
+
     public function test_it_should_encode_a_utc_time_with_seconds(): void
     {
         self::assertSame(
