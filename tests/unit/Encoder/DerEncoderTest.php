@@ -541,11 +541,54 @@ final class DerEncoderTest extends TestCase
         $this->subject->decode(hex2bin('180f') . '20181106240627Z');
     }
 
-    public function test_it_should_enforce_that_unused_bits_in_bit_strings_be_set_to_zero(): void
-    {
+    #[DataProvider('nonZeroUnusedBitsProvider')]
+    public function test_it_should_enforce_that_unused_bits_in_bit_strings_be_set_to_zero(
+        string $hex,
+        int $unused,
+    ): void {
         $this->expectException(EncoderException::class);
-        $this->expectExceptionMessage('The last 2 unused bits of the bit string must be 0, but they are not.');
+        $this->expectExceptionMessage(sprintf(
+            'The last %d unused bits of the bit string must be 0, but they are not.',
+            $unused,
+        ));
 
-        $this->subject->decode(hex2bin('03020205'));
+        $this->subject->decode(hex2bin($hex));
+    }
+
+    /**
+     * @return array<string, array{string, int}>
+     */
+    public static function nonZeroUnusedBitsProvider(): array
+    {
+        return [
+            'low bits set' => ['03020205', 2],
+            'every bit set' => ['030201ff', 1],
+            'only the highest unused bit set' => ['030204f8', 4],
+            'only the lowest unused bit set' => ['030207c1', 7],
+            'in the last of several octets' => ['030304ffff', 4],
+        ];
+    }
+
+    #[DataProvider('zeroUnusedBitsProvider')]
+    public function test_it_should_decode_a_bit_string_when_its_unused_bits_are_zero(
+        string $hex,
+        string $expected,
+    ): void {
+        self::assertEquals(
+            new BitStringType($expected),
+            $this->subject->decode(hex2bin($hex)),
+        );
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function zeroUnusedBitsProvider(): array
+    {
+        return [
+            'an X.509 key usage of keyCertSign and cRLSign' => ['03020106', '0000011'],
+            'an X.509 key usage of keyAgreement' => ['03020308', '00001'],
+            'bits set in an earlier octet only' => ['030304ff10', '111111110001'],
+        ];
     }
 }

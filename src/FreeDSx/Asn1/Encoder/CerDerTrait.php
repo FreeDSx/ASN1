@@ -36,7 +36,7 @@ trait CerDerTrait
      */
     protected function binaryToBitString(int $length, int $unused): string
     {
-        if ($unused && $length && ord($this->binary[$this->pos + ($length - 1)]) !== 0 && ((8 - $length) << ord($this->binary[$this->pos + ($length - 1)])) !== 0) {
+        if ($unused && $length && (ord($this->binary[$this->pos + ($length - 1)]) & ((1 << $unused) - 1)) !== 0) {
             throw new EncoderException(sprintf(
                 'The last %s unused bits of the bit string must be 0, but they are not.',
                 $unused,
