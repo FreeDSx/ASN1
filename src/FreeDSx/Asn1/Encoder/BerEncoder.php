@@ -71,7 +71,6 @@ use function gmp_export;
 use function gmp_import;
 use function gmp_init;
 use function gmp_intval;
-use function gmp_mul;
 use function gmp_neg;
 use function gmp_or;
 use function gmp_pow;
@@ -120,6 +119,11 @@ class BerEncoder implements EncoderInterface
      * Per-cache entry cap for OID memoization.
      */
     private const OID_CACHE_MAX = 1024;
+
+    /**
+     * An encoded OID longer than this is not cached when decoded, as the cache would hold on to whatever a peer sends.
+     */
+    private const OID_CACHE_MAX_LENGTH = 64;
 
     /**
      * Incomplete parts this long or longer share their buffer instead of copying it.
@@ -695,30 +699,24 @@ class BerEncoder implements EncoderInterface
     protected function getVlqBytesToInt()
     {
         $value = 0;
-        $isBigInt = false;
         $binary = (string) $this->binary;
-        $pos = $this->pos;
+        $startedAt = $this->pos;
         $maxLen = $this->maxLen;
 
-        for (; $pos < $maxLen; $pos++) {
-            # A number that would pass PHP_INT_MAX when shifted moves to GMP before the shift.
-            if (!$isBigInt && $value > (PHP_INT_MAX >> 7)) {
-                $isBigInt = true;
+        for ($pos = $startedAt; $pos < $maxLen; $pos++) {
+            # A number that would pass PHP_INT_MAX when shifted needs GMP.
+            if ($value > (PHP_INT_MAX >> 7)) {
                 $this->throwIfBigIntGmpNeeded(true);
-                $value = gmp_init($value);
+
+                return $this->getBigVlqBytesToInt($startedAt);
             }
             $byte = ord($binary[$pos]);
-            $orVal = $byte & 0x7f;
-            $value = $isBigInt
-                ? gmp_or(gmp_mul($value, gmp_pow('2', 7)), gmp_init($orVal))
-                : ($value << 7) | $orVal;
+            $value = ($value << 7) | ($byte & 0x7f);
             # We have reached the last byte if the MSB is not set.
             if (($byte & 0x80) === 0) {
                 $this->pos = $pos + 1;
 
-                return $isBigInt
-                    ? gmp_strval($value)
-                    : $value;
+                return $value;
             }
         }
 
@@ -1128,6 +1126,9 @@ class BerEncoder implements EncoderInterface
         $oidLength = $length - ($this->pos - $startedAt);
         $subIdentifiers = ($oidLength === 0) ? '' : '.' . $this->decodeRelativeOidValue($oidLength);
 
+        if ($length > self::OID_CACHE_MAX_LENGTH) {
+            return $oid . $subIdentifiers;
+        }
         if (count(self::$oidDecodeCache) >= self::OID_CACHE_MAX) {
             unset(self::$oidDecodeCache[array_key_first(self::$oidDecodeCache)]);
         }
@@ -1161,6 +1162,9 @@ class BerEncoder implements EncoderInterface
             throw new EncoderException(
                 'The encoded relative OID is malformed. Its last subidentifier has no ending byte.',
             );
+        }
+        if ($length > self::OID_CACHE_MAX_LENGTH) {
+            return $this->decodeRelativeOidValue($length);
         }
         if (count(self::$relativeOidDecodeCache) >= self::OID_CACHE_MAX) {
             unset(self::$relativeOidDecodeCache[array_key_first(self::$relativeOidDecodeCache)]);
@@ -1557,6 +1561,45 @@ class BerEncoder implements EncoderInterface
      * @throws EncoderException
      */
     protected function validateDecodedType(AbstractType $type): void {}
+
+    /**
+     * Regroups the 7 bits of each VLQ byte into octets for a single import. Shifting the number a byte at a time instead
+     * takes quadratic time.
+     *
+     * @throws EncoderException
+     */
+    private function getBigVlqBytesToInt(int $startedAt): string
+    {
+        $binary = (string) $this->binary;
+        $maxLen = $this->maxLen;
+
+        for ($endAt = $startedAt; $endAt < $maxLen; $endAt++) {
+            if ((ord($binary[$endAt]) & 0x80) === 0) {
+                break;
+            }
+        }
+        $this->pos = $endAt;
+        if ($endAt === $maxLen) {
+            throw new EncoderException('Expected an ending byte to decode a VLQ, but none was found.');
+        }
+        $this->pos++;
+
+        # Zero bits are assumed in front of the first byte, so that the last one ends on an octet boundary.
+        $bits = ($this->pos - $startedAt) % 8;
+        $pending = 0;
+        $octets = '';
+        for ($i = $startedAt; $i < $this->pos; $i++) {
+            $pending = ($pending << 7) | (ord($binary[$i]) & 0x7f);
+            $bits += 7;
+            if ($bits >= 8) {
+                $bits -= 8;
+                $octets .= chr($pending >> $bits);
+                $pending &= (1 << $bits) - 1;
+            }
+        }
+
+        return gmp_strval(gmp_import($octets));
+    }
 
     /**
      * A failed decode must not keep the caller's buffer.
