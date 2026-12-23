@@ -921,13 +921,10 @@ class BerEncoder implements EncoderInterface
         $isBigInt = $type->isBigInt();
         $isNegative = ($int < 0);
         $this->throwIfBigIntGmpNeeded($isBigInt);
-        if ($isNegative) {
-            $int = $isBigInt ? gmp_abs($type->getValue()) : ($int * -1);
-        }
 
-        # Subtract one for Two's Complement...
+        # The magnitude less one for Two's Complement. Negating PHP_INT_MIN would overflow to a float, so invert instead.
         if ($isNegative) {
-            $int = $isBigInt ? gmp_sub($int, '1') : $int - 1;
+            $int = $isBigInt ? gmp_sub(gmp_abs($int), '1') : ~(int) $int;
         }
 
         if ($isBigInt) {
@@ -1826,7 +1823,7 @@ class BerEncoder implements EncoderInterface
 
         # Complete Two's Complement by adding 1 and turning it negative...
         if ($isNegative) {
-            $int = $isBigInt ? gmp_neg(gmp_add($int, '1')) : ($int + 1) * -1;
+            $int = $isBigInt ? gmp_neg(gmp_add($int, '1')) : ~(int) $int;
         }
 
         return $isBigInt ? gmp_strval($int) : $int;
