@@ -1,6 +1,16 @@
 CHANGELOG
 =========
 
+0.4.10 (2026-12-23)
+-------------------
+* Fix the performance of decoding very large OID components / tag numbers (@marco8154).
+* Fix the encoding / decoding of some OIDs when a component is well over the max int.
+* Fix an OID decoding case when the second component would be near the max int as defined by PHP.
+* Fix the error thrown when decoding a length over the max int.
+* Add a "max_depth" option to limit nesting when decoding. Defaults to 128.
+* Limit the size of tag numbers when decoding.
+* Better handle malformed lengths, OIDs, bit strings, and tag numbers when decoding.
+
 0.4.9 (2026-12-04)
 ------------------
 * Fix a PHP 8.6 notice with hexdec (@jonathan-lewerissa).
