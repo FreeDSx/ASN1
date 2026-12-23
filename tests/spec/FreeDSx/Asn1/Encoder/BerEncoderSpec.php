@@ -1151,4 +1151,29 @@ class BerEncoderSpec extends ObjectBehavior
             ->getTagNumber()
             ->shouldBeEqualTo(gmp_strval(gmp_sub(gmp_pow(2, 448), 1)));
     }
+
+    public function it_should_encode_a_large_subidentifier_in_linear_time()
+    {
+        if (!extension_loaded('gmp')) {
+            throw new SkippingException('The GMP extension must be loaded for bigint specs.');
+        }
+        $type = new RelativeOidType(gmp_strval(gmp_sub(gmp_pow(2, 7 * 262144), 1)));
+        $startedAt = microtime(true);
+
+        $this->encode($type)->shouldBeEqualTo("\x0d\x83\x04\x00\x00" . str_repeat("\xff", 262143) . "\x7f");
+
+        if ((microtime(true) - $startedAt) > 3) {
+            throw new FailureException('A large subidentifier took too long to encode.');
+        }
+    }
+
+    public function it_should_encode_a_subidentifier_with_its_low_bits_clear()
+    {
+        if (!extension_loaded('gmp')) {
+            throw new SkippingException('The GMP extension must be loaded for bigint specs.');
+        }
+        # The number is 2^70.
+        $this->encode(new RelativeOidType('1180591620717411303424'))
+            ->shouldBeEqualTo(hex2bin('0d0b8180808080808080808000'));
+    }
 }
