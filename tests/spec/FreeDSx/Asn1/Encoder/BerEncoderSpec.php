@@ -1101,4 +1101,26 @@ class BerEncoderSpec extends ObjectBehavior
         $this->decode(hex2bin('30053003020101020102'))->getChildren()->shouldHaveCount(1);
         $this->getLastPosition()->shouldBeEqualTo(7);
     }
+
+    public function it_should_throw_an_encoder_exception_on_an_oid_with_no_ending_byte()
+    {
+        $exception = new EncoderException('The encoded OID is malformed. Its last subidentifier has no ending byte.');
+
+        # Decoding would otherwise continue into the null that follows.
+        $this->shouldThrow($exception)->during('decode', [hex2bin('300706022a81010500')]);
+        $this->shouldThrow($exception)->during('decode', [hex2bin('30070d022a81010500')]);
+        $this->shouldThrow($exception)->during('decode', [hex2bin('3006060181020105')]);
+    }
+
+    public function it_should_throw_an_encoder_exception_on_a_bit_string_with_no_unused_bits_octet()
+    {
+        $this->shouldThrow(new EncoderException('The encoded bit string is malformed. It has no unused bits octet.'))
+            ->during('decode', [hex2bin('30050300000500')]);
+    }
+
+    public function it_should_throw_an_encoder_exception_on_an_empty_bit_string_with_unused_bits()
+    {
+        $this->shouldThrow(EncoderException::class)->during('decode', [hex2bin('030101')]);
+        $this->decode(hex2bin('030100'))->getValue()->shouldBeEqualTo('');
+    }
 }
