@@ -49,7 +49,6 @@ use function gmp_export;
 use function gmp_import;
 use function gmp_init;
 use function gmp_intval;
-use function gmp_mul;
 use function gmp_neg;
 use function gmp_or;
 use function gmp_pow;
@@ -543,38 +542,65 @@ class BerEncoder implements EncoderInterface
     protected function getVlqBytesToInt()
     {
         $value = 0;
-        $lshift = 0;
-        $isBigInt = false;
+        $startedAt = $this->pos;
 
         for ($this->pos; $this->pos < $this->maxLen; $this->pos++) {
-            if (!$isBigInt) {
-                $lshift = $value << 7;
-                # An overflow bitshift will result in a negative number or zero.
-                # This will check if GMP is available and flip it to a bigint safe method in one shot.
-                if ($value > 0 && $lshift <= 0) {
-                    $isBigInt = true;
-                    $this->throwIfBigIntGmpNeeded(true);
-                    $value = gmp_init($value);
-                }
+            # A number that would pass PHP_INT_MAX when shifted needs GMP.
+            if ($value > (PHP_INT_MAX >> 7)) {
+                $this->throwIfBigIntGmpNeeded(true);
+
+                return $this->getBigVlqBytesToInt($startedAt);
             }
-            if ($isBigInt) {
-                $lshift = gmp_mul($value, gmp_pow('2', 7));
-            }
-            $orVal = (ord($this->binary[$this->pos]) & 0x7f);
-            if ($isBigInt) {
-                $value = gmp_or($lshift, gmp_init($orVal));
-            } else {
-                $value = $lshift | $orVal;
-            }
+            $byte = ord($this->binary[$this->pos]);
+            $value = ($value << 7) | ($byte & 0x7f);
             # We have reached the last byte if the MSB is not set.
-            if ((ord($this->binary[$this->pos]) & 0x80) === 0) {
+            if (($byte & 0x80) === 0) {
                 $this->pos++;
 
-                return $isBigInt ? gmp_strval($value) : $value;
+                return $value;
             }
         }
 
         throw new EncoderException('Expected an ending byte to decode a VLQ, but none was found.');
+    }
+
+    /**
+     * Regroups the 7 bits of each VLQ byte into octets for a single import. Shifting the number a byte at a time instead
+     * takes quadratic time.
+     *
+     * @throws EncoderException
+     */
+    private function getBigVlqBytesToInt(int $startedAt): string
+    {
+        $binary = (string) $this->binary;
+        $maxLen = $this->maxLen;
+
+        for ($endAt = $startedAt; $endAt < $maxLen; $endAt++) {
+            if ((ord($binary[$endAt]) & 0x80) === 0) {
+                break;
+            }
+        }
+        $this->pos = $endAt;
+        if ($endAt === $maxLen) {
+            throw new EncoderException('Expected an ending byte to decode a VLQ, but none was found.');
+        }
+        $this->pos++;
+
+        # Zero bits are assumed in front of the first byte, so that the last one ends on an octet boundary.
+        $bits = ($this->pos - $startedAt) % 8;
+        $pending = 0;
+        $octets = '';
+        for ($i = $startedAt; $i < $this->pos; $i++) {
+            $pending = ($pending << 7) | (ord($binary[$i]) & 0x7f);
+            $bits += 7;
+            if ($bits >= 8) {
+                $bits -= 8;
+                $octets .= chr($pending >> $bits);
+                $pending &= (1 << $bits) - 1;
+            }
+        }
+
+        return gmp_strval(gmp_import($octets));
     }
 
     /**
