@@ -93,7 +93,7 @@ class BerEncoder implements EncoderInterface
     private const MAX_TAG_NUMBER_OCTETS = 64;
 
     /**
-     * Incomplete parts this long or longer share their buffer instead of copying it.
+     * Incomplete parts this long or longer share their buffer when they are at least half of it.
      */
     private const SHARED_PART_LENGTH = 1024;
 
@@ -394,8 +394,8 @@ class BerEncoder implements EncoderInterface
             }
 
             if ($tagType === null) {
-                # A small part is cheaper to copy than to share.
-                $type = $length < self::SHARED_PART_LENGTH
+                # A small part is cheaper to copy than to share, and would otherwise keep a much larger buffer in memory.
+                $type = ($length < self::SHARED_PART_LENGTH || $length < (strlen($this->binary) >> 1))
                     ? new IncompleteType(substr($this->binary, $this->pos, $length), $tagNumber, $class, $isConstructed)
                     : IncompleteType::within($this->binary, $this->pos, $length, $tagNumber, $class, $isConstructed);
                 $this->pos += $length;
@@ -546,7 +546,8 @@ class BerEncoder implements EncoderInterface
         try {
             $tagNumber = $this->getVlqBytesToInt();
         } catch (EncoderException $e) {
-            if (!$isRoot) {
+            # Bytes are only left over when the number needs GMP and it is not loaded, so more data would not help.
+            if (!$isRoot || $this->pos < $this->maxLen) {
                 throw $e;
             }
 

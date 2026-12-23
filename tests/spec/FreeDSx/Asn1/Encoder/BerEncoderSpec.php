@@ -833,6 +833,18 @@ class BerEncoderSpec extends ObjectBehavior
         $this->shouldThrow(PartialPduException::class)->during('decode', [hex2bin('5f8180')]);
     }
 
+    public function it_should_not_treat_a_complete_root_high_tag_as_partial_when_gmp_is_needed_but_not_loaded()
+    {
+        if (extension_loaded('gmp')) {
+            throw new SkippingException('The GMP extension must not be loaded for this spec.');
+        }
+        $exception = new EncoderException(sprintf(
+            'An integer higher than PHP_INT_MAX int (%s) was encountered and the GMP extension is not loaded.',
+            PHP_INT_MAX
+        ));
+        $this->shouldThrow($exception)->during('decode', [hex2bin('5fffffffffffffffffff7f0100')]);
+    }
+
     public function it_should_throw_an_encoder_exception_on_a_non_root_type_with_no_high_tag_ending()
     {
         $this->shouldThrow(EncoderException::class)->during('decode', [hex2bin('30035f8180')]);
@@ -1003,10 +1015,10 @@ class BerEncoderSpec extends ObjectBehavior
         }
         $startedAt = microtime(true);
 
-        # The number is 2^(7 * 262144) - 1.
-        $this->decode("\x0d\x83\x04\x00\x00" . str_repeat("\xff", 262143) . "\x7f")
+        # The number is 2^(7 * 524288) - 1.
+        $this->decode("\x0d\x83\x08\x00\x00" . str_repeat("\xff", 524287) . "\x7f")
             ->getValue()
-            ->shouldBeEqualTo(gmp_strval(gmp_sub(gmp_pow(2, 7 * 262144), 1)));
+            ->shouldBeEqualTo(gmp_strval(gmp_sub(gmp_pow(2, 7 * 524288), 1)));
 
         if ((microtime(true) - $startedAt) > 3) {
             throw new FailureException('A large subidentifier took too long to decode.');
@@ -1145,7 +1157,6 @@ class BerEncoderSpec extends ObjectBehavior
     {
         $exception = new EncoderException('The tag number is longer than the maximum allowed 64 octets.');
 
-        $this->shouldThrow(PartialPduException::class)->during('decode', ["\x5f" . str_repeat("\x81", 63)]);
         $this->shouldThrow($exception)->during('decode', ["\x5f" . str_repeat("\x81", 64)]);
         $this->shouldThrow($exception)->during('decode', ["\x30\x43\x5f" . str_repeat("\x81", 64) . "\x01\x00"]);
     }
@@ -1155,6 +1166,7 @@ class BerEncoderSpec extends ObjectBehavior
         if (!extension_loaded('gmp')) {
             throw new SkippingException('The GMP extension must be loaded for bigint specs.');
         }
+        $this->shouldThrow(PartialPduException::class)->during('decode', ["\x5f" . str_repeat("\xff", 63)]);
         $this->decode("\x5f" . str_repeat("\xff", 63) . "\x7f\x00")
             ->getTagNumber()
             ->shouldBeEqualTo(gmp_strval(gmp_sub(gmp_pow(2, 448), 1)));
@@ -1211,6 +1223,27 @@ class BerEncoderSpec extends ObjectBehavior
         $long = $this->decode("\x81\x82\x04\x00" . str_repeat('a', 1024));
         $long->getOffset()->shouldBeEqualTo(4);
         $long->getValue()->shouldBeEqualTo(str_repeat('a', 1024));
+    }
+
+    public function it_should_not_keep_a_large_buffer_for_each_incomplete_type_decoded_from_it()
+    {
+        $encoder = $this->getWrappedObject();
+        $buffer = str_repeat("\x81\x82\x04\x00" . str_repeat('a', 1024), 200);
+        $size = strlen($buffer);
+
+        $before = memory_get_usage();
+        $types = [];
+        while ($buffer !== '') {
+            $types[] = $encoder->decode($buffer);
+            $buffer = (string) substr($buffer, $encoder->getLastPosition());
+        }
+
+        if ((memory_get_usage() - $before) > (4 * $size)) {
+            throw new FailureException('The buffer was kept for each type.');
+        }
+        if (count($types) !== 200) {
+            throw new FailureException('The types were not decoded correctly.');
+        }
     }
 
     public function it_should_not_read_past_a_large_incomplete_type_when_its_buffer_carries_on()
