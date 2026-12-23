@@ -1795,6 +1795,43 @@ final class BerEncoderTest extends TestCase
         $this->subject->encode(new OidType('1'));
     }
 
+    public function test_it_should_decode_a_large_subidentifier_in_linear_time(): void
+    {
+        if (!extension_loaded('gmp')) {
+            self::markTestSkipped('The GMP extension must be loaded for bigint tests.');
+        }
+        $content = str_repeat("\xff", 262143) . "\x7f";
+
+        foreach (["\x06", "\x0d"] as $tag) {
+            $startedAt = hrtime(true);
+            $value = $this->subject->decode($tag . "\x83\x04\x00\x00" . $content)->getValue();
+
+            # Shifting the number for each byte takes several seconds.
+            self::assertLessThan(2, (hrtime(true) - $startedAt) / 1e9);
+            # The number is 2^(7 * 262144) - 1, where an OID has the first component of 2 (as 80) taken off.
+            self::assertSame(
+                $tag === "\x06"
+                    ? '2.' . gmp_strval(gmp_sub(gmp_pow(2, 7 * 262144), 81))
+                    : gmp_strval(gmp_sub(gmp_pow(2, 7 * 262144), 1)),
+                $value,
+            );
+        }
+    }
+
+    public function test_it_should_not_keep_long_oids_in_the_decode_cache(): void
+    {
+        $this->subject->decode(hex2bin('06022a03'));
+        $before = memory_get_usage();
+
+        for ($i = 0; $i < 100; $i++) {
+            foreach (["\x06", "\x0d"] as $tag) {
+                $this->subject->decode($tag . "\x82\x40\x00" . str_repeat("\x01", 16383) . chr($i));
+            }
+        }
+
+        self::assertLessThan(500_000, memory_get_usage() - $before);
+    }
+
     public function test_it_should_encode_a_relative_oid(): void
     {
         self::assertSame(
