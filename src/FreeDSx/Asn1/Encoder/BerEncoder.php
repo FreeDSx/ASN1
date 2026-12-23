@@ -116,7 +116,7 @@ class BerEncoder implements EncoderInterface
     private const OID_CACHE_MAX_LENGTH = 64;
 
     /**
-     * Incomplete parts this long or longer share their buffer instead of copying it.
+     * Incomplete parts this long or longer share their buffer when they are at least half of it.
      */
     private const SHARED_PART_LENGTH = 1024;
 
@@ -506,8 +506,8 @@ class BerEncoder implements EncoderInterface
             ? $tagNumber
             : ($this->tmpTagMap[$class][$tagNumber] ?? null);
         if ($tagType === null) {
-            // A small part is cheaper to copy than to share.
-            $type = $length < self::SHARED_PART_LENGTH
+            // A small part is cheaper to copy than to share, and would otherwise keep a much larger buffer in memory.
+            $type = ($length < self::SHARED_PART_LENGTH || $length < (strlen((string) $this->binary) >> 1))
                 ? new IncompleteType(
                     substr(
                         (string) $this->binary,
@@ -1408,7 +1408,7 @@ class BerEncoder implements EncoderInterface
 
             # Checked before the switch, as its loose comparison would match a null case to tag 0.
             if ($tagType === null) {
-                $type = $length < self::SHARED_PART_LENGTH
+                $type = ($length < self::SHARED_PART_LENGTH || $length < (strlen($binary) >> 1))
                     ? new IncompleteType(
                         substr(
                             $binary,

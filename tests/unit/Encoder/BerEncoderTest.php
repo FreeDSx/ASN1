@@ -1825,19 +1825,19 @@ final class BerEncoderTest extends TestCase
         if (!extension_loaded('gmp')) {
             self::markTestSkipped('The GMP extension must be loaded for bigint tests.');
         }
-        $content = str_repeat("\xff", 262143) . "\x7f";
+        $content = str_repeat("\xff", 524287) . "\x7f";
 
         foreach (["\x06", "\x0d"] as $tag) {
             $startedAt = hrtime(true);
-            $value = $this->subject->decode($tag . "\x83\x04\x00\x00" . $content)->getValue();
+            $value = $this->subject->decode($tag . "\x83\x08\x00\x00" . $content)->getValue();
 
             # Shifting the number for each byte takes several seconds.
             self::assertLessThan(2, (hrtime(true) - $startedAt) / 1e9);
-            # The number is 2^(7 * 262144) - 1, where an OID has the first component of 2 (as 80) taken off.
+            # The number is 2^(7 * 524288) - 1, where an OID has the first component of 2 (as 80) taken off.
             self::assertSame(
                 $tag === "\x06"
-                    ? '2.' . gmp_strval(gmp_sub(gmp_pow(2, 7 * 262144), 81))
-                    : gmp_strval(gmp_sub(gmp_pow(2, 7 * 262144), 1)),
+                    ? '2.' . gmp_strval(gmp_sub(gmp_pow(2, 7 * 524288), 81))
+                    : gmp_strval(gmp_sub(gmp_pow(2, 7 * 524288), 1)),
                 $value,
             );
         }
@@ -2236,6 +2236,66 @@ final class BerEncoderTest extends TestCase
         self::assertSame(
             [$offset, $length],
             [$found->getOffset(), $found->getLength()],
+        );
+    }
+
+    public function test_types_decoded_from_a_large_buffer_do_not_each_keep_it(): void
+    {
+        $buffer = str_repeat(
+            "\x81\x82\x04\x00" . str_repeat(
+                'a',
+                1024,
+            ),
+            200,
+        );
+        $size = strlen($buffer);
+
+        $before = memory_get_usage();
+        $types = [];
+        while ($buffer !== '') {
+            $types[] = $this->subject->decode($buffer);
+            $buffer = substr(
+                $buffer,
+                (int) $this->subject->getLastPosition(),
+            );
+        }
+
+        self::assertLessThan(
+            4 * $size,
+            memory_get_usage() - $before,
+        );
+        self::assertCount(
+            200,
+            $types,
+        );
+    }
+
+    public function test_a_child_of_a_large_sequence_does_not_keep_its_buffer(): void
+    {
+        $child = (new OctetStringType(str_repeat(
+            'a',
+            1024,
+        )))
+            ->setTagClass(AbstractType::TAG_CLASS_CONTEXT_SPECIFIC)
+            ->setTagNumber(1);
+        $found = $this->subject->decode($this->subject->encode(new SequenceType(
+            $child,
+            new OctetStringType(str_repeat(
+                'b',
+                4096,
+            )),
+        )))->getChild(0);
+        self::assertInstanceOf(
+            IncompleteType::class,
+            $found,
+        );
+
+        self::assertSame(
+            str_repeat(
+                'a',
+                1024,
+            ),
+            $found->getBuffer(),
         );
     }
 
