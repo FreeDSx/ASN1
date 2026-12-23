@@ -891,6 +891,24 @@ final class BerEncoderTest extends TestCase
         );
     }
 
+    public function test_it_should_encode_the_minimum_native_integer(): void
+    {
+        foreach ([PHP_INT_MIN, (string) PHP_INT_MIN] as $value) {
+            self::assertSame(
+                hex2bin('02088000000000000000'),
+                $this->subject->encode(new IntegerType($value)),
+            );
+        }
+    }
+
+    public function test_it_should_decode_the_minimum_native_integer_as_an_int_when_it_has_leading_sign_octets(): void
+    {
+        self::assertSame(
+            PHP_INT_MIN,
+            $this->subject->decode(hex2bin('0209ff8000000000000000'))->getValue(),
+        );
+    }
+
     public function test_it_should_encode_a_big_int_negative_integer_type(): void
     {
         if (!extension_loaded('gmp')) {
