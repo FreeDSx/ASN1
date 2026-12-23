@@ -48,6 +48,9 @@ class GeneralizedTimeType extends AbstractTimeType
     $~x';
 
     public const REGEX_MAP = [
+        'year' => 1,
+        'month' => 2,
+        'day' => 3,
         'hours' => 4,
         'minutes' => 6,
         'seconds' => 8,
