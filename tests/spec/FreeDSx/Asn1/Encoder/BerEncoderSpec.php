@@ -1073,6 +1073,9 @@ class BerEncoderSpec extends ObjectBehavior
 
     public function it_should_refuse_deep_nesting_by_default()
     {
+        # Xdebug 2 has a nesting limit of its own, which is reached first.
+        ini_set('xdebug.max_nesting_level', '512');
+
         $bytes = '';
         for ($i = 0; $i < 129; $i++) {
             $length = strlen($bytes);
