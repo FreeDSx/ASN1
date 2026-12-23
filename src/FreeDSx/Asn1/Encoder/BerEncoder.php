@@ -1678,6 +1678,7 @@ class BerEncoder implements EncoderInterface
     private function doEncodeRelativeOid(string $value): string
     {
         $oids = explode('.', $value);
+        $this->validateOidComponents($oids, $value);
 
         $bytes = '';
         foreach ($oids as $oid) {
@@ -1701,10 +1702,20 @@ class BerEncoder implements EncoderInterface
                 $value,
             ));
         }
+        $this->validateOidComponents($oids, $value);
         if ($oids[0] > 2) {
             throw new EncoderException(sprintf(
                 'The value of the first OID component cannot be greater than 2. Received:  %s',
                 $oids[0],
+            ));
+        }
+
+        # Anything above this would encode the same as an OID that has a larger first component.
+        if ($oids[0] < 2 && $oids[1] > 39) {
+            throw new EncoderException(sprintf(
+                'The value of the second OID component cannot be greater than 39 when the first is %s. Received:  %s',
+                $oids[0],
+                $oids[1],
             ));
         }
 
@@ -1722,6 +1733,25 @@ class BerEncoder implements EncoderInterface
         }
 
         return $bytes;
+    }
+
+    /**
+     * @param array<int, int|string> $components
+     *
+     * @throws EncoderException
+     */
+    private function validateOidComponents(
+        array $components,
+        string $value,
+    ): void {
+        foreach ($components as $component) {
+            if (preg_match('/^\d+$/D', (string) $component) !== 1) {
+                throw new EncoderException(sprintf(
+                    'Each OID component must be a non-negative integer: %s',
+                    $value,
+                ));
+            }
+        }
     }
 
     /**

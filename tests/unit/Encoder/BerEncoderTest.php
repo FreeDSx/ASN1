@@ -1795,6 +1795,50 @@ final class BerEncoderTest extends TestCase
         $this->subject->encode(new OidType('1'));
     }
 
+    #[DataProvider('malformedOidComponentProvider')]
+    public function test_it_should_not_encode_an_oid_with_a_component_that_is_not_a_non_negative_integer(string $component): void
+    {
+        foreach ([new OidType('1.2.' . $component), new RelativeOidType('3.' . $component)] as $type) {
+            try {
+                $this->subject->encode($type);
+                self::fail(sprintf('The OID "%s" was encoded.', $type->getValue()));
+            } catch (EncoderException $e) {
+                self::assertSame(
+                    'Each OID component must be a non-negative integer: ' . $type->getValue(),
+                    $e->getMessage(),
+                );
+            }
+        }
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function malformedOidComponentProvider(): array
+    {
+        return [
+            'negative' => ['-3'],
+            'empty' => [''],
+            'not a number' => ['foo'],
+            'scientific notation' => ['1e3'],
+            'surrounding whitespace' => [' 3'],
+        ];
+    }
+
+    public function test_it_should_not_encode_an_oid_whose_second_component_is_too_large_for_its_first(): void
+    {
+        self::assertSame(
+            hex2bin('06014f'),
+            $this->subject->encode(new OidType('1.39')),
+        );
+
+        $this->expectException(EncoderException::class);
+        $this->expectExceptionMessage('The value of the second OID component cannot be greater than 39 when the first is 1. Received:  40');
+
+        # The encoding would be that of 2.0.
+        $this->subject->encode(new OidType('1.40'));
+    }
+
     public function test_it_should_encode_a_relative_oid(): void
     {
         self::assertSame(
