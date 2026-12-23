@@ -1132,4 +1132,23 @@ class BerEncoderSpec extends ObjectBehavior
             ->during('decode', [hex2bin('5f1e00')]);
         $this->decode(hex2bin('5f1f00'))->getTagNumber()->shouldBeEqualTo(31);
     }
+
+    public function it_should_limit_the_length_of_a_tag_number()
+    {
+        $exception = new EncoderException('The tag number is longer than the maximum allowed 64 octets.');
+
+        $this->shouldThrow(PartialPduException::class)->during('decode', ["\x5f" . str_repeat("\x81", 63)]);
+        $this->shouldThrow($exception)->during('decode', ["\x5f" . str_repeat("\x81", 64)]);
+        $this->shouldThrow($exception)->during('decode', ["\x30\x43\x5f" . str_repeat("\x81", 64) . "\x01\x00"]);
+    }
+
+    public function it_should_decode_a_tag_number_of_the_max_length()
+    {
+        if (!extension_loaded('gmp')) {
+            throw new SkippingException('The GMP extension must be loaded for bigint specs.');
+        }
+        $this->decode("\x5f" . str_repeat("\xff", 63) . "\x7f\x00")
+            ->getTagNumber()
+            ->shouldBeEqualTo(gmp_strval(gmp_sub(gmp_pow(2, 448), 1)));
+    }
 }

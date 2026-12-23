@@ -93,6 +93,11 @@ class BerEncoder implements EncoderInterface
     protected const MAX_SECOND_COMPONENT = PHP_INT_MAX - 80;
 
     /**
+     * The most octets a tag number may use.
+     */
+    private const MAX_TAG_NUMBER_OCTETS = 64;
+
+    /**
      * More than LDAP, SNMP, or X.509 need.
      */
     private const DEFAULT_MAX_DEPTH = 128;
@@ -358,6 +363,7 @@ class BerEncoder implements EncoderInterface
                 if ($this->pos < $this->maxLen && ord($this->binary[$this->pos]) === 0x80) {
                     throw new EncoderException('The tag number cannot begin with a zero octet.');
                 }
+                $this->validateTagNumberLength();
                 try {
                     $tagNumber = $this->getVlqBytesToInt();
                     # It's possible we only got part of the VLQ for the high tag, as there is no way to know its ending length.
@@ -537,6 +543,29 @@ class BerEncoder implements EncoderInterface
         }
 
         return $type;
+    }
+
+    /**
+     * A root tag number with no end would otherwise be partial, and decoded again each time more data is received.
+     *
+     * @throws EncoderException
+     */
+    private function validateTagNumberLength(): void
+    {
+        $endAt = $this->pos + self::MAX_TAG_NUMBER_OCTETS;
+        if ($endAt > $this->maxLen) {
+            return;
+        }
+        for ($pos = $this->pos; $pos < $endAt; $pos++) {
+            if ((ord($this->binary[$pos]) & 0x80) === 0) {
+                return;
+            }
+        }
+
+        throw new EncoderException(sprintf(
+            'The tag number is longer than the maximum allowed %d octets.',
+            self::MAX_TAG_NUMBER_OCTETS
+        ));
     }
 
     /**
