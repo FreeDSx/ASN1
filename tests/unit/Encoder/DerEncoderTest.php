@@ -234,6 +234,29 @@ final class DerEncoderTest extends TestCase
         $this->subject->decode(hex2bin('01810100'));
     }
 
+    #[DataProvider('nonShortestLengthProvider')]
+    public function test_it_should_not_allow_a_length_that_is_not_in_the_shortest_form(
+        string $hexHeader,
+        int $length,
+    ): void {
+        $this->expectException(EncoderException::class);
+        $this->expectExceptionMessage('DER must be encoded using the shortest possible length form, but it is not.');
+
+        $this->subject->decode(hex2bin($hexHeader) . str_repeat('a', $length));
+    }
+
+    /**
+     * @return array<string, array{string, int}>
+     */
+    public static function nonShortestLengthProvider(): array
+    {
+        return [
+            'the long form for 127' => ['04817f', 127],
+            'a leading zero octet' => ['04820080', 128],
+            'several leading zero octets' => ['048400000100', 256],
+        ];
+    }
+
     public function test_it_should_decode_a_long_definite_length(): void
     {
         $value = str_repeat(

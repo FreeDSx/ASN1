@@ -101,7 +101,8 @@ class DerEncoder extends BerEncoder
             $count,
         );
 
-        if ($length < 127) {
+        # The short form reaches 127, and the long form must not begin with a zero octet (X.690 10.1).
+        if ($length < 128 || $bytes[$pos] === "\x00") {
             throw new EncoderException('DER must be encoded using the shortest possible length form, but it is not.');
         }
 
