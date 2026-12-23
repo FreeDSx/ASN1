@@ -39,6 +39,7 @@ use FreeDSx\Asn1\Type\UtcTimeType;
 use FreeDSx\Asn1\Type\Utf8StringType;
 use FreeDSx\Asn1\Type\VideotexStringType;
 use FreeDSx\Asn1\Type\VisibleStringType;
+use PhpSpec\Exception\Example\FailureException;
 use PhpSpec\Exception\Example\SkippingException;
 use PhpSpec\ObjectBehavior;
 
@@ -982,5 +983,30 @@ class BerEncoderSpec extends ObjectBehavior
     public function it_should_throw_an_error_when_encoding_an_enumerated_type_if_it_is_not_numeric()
     {
         $this->shouldThrow(EncoderException::class)->during('encode', [(new IntegerType(1))->setTagNumber('foo')]);
+    }
+
+    public function it_should_decode_a_large_subidentifier_in_linear_time()
+    {
+        if (!extension_loaded('gmp')) {
+            throw new SkippingException('The GMP extension must be loaded for bigint specs.');
+        }
+        $startedAt = microtime(true);
+
+        # The number is 2^(7 * 262144) - 1.
+        $this->decode("\x0d\x83\x04\x00\x00" . str_repeat("\xff", 262143) . "\x7f")
+            ->getValue()
+            ->shouldBeEqualTo(gmp_strval(gmp_sub(gmp_pow(2, 7 * 262144), 1)));
+
+        if ((microtime(true) - $startedAt) > 3) {
+            throw new FailureException('A large subidentifier took too long to decode.');
+        }
+    }
+
+    public function it_should_keep_the_high_bits_of_a_subidentifier_past_64_bits()
+    {
+        if (!extension_loaded('gmp')) {
+            throw new SkippingException('The GMP extension must be loaded for bigint specs.');
+        }
+        $this->decode(hex2bin('0d0ab8be939794abac879a1c'))->getValue()->shouldBeEqualTo('520987202797233622300');
     }
 }
