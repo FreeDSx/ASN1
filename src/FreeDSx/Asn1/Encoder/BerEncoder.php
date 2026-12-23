@@ -116,7 +116,7 @@ class BerEncoder implements EncoderInterface
     private const OID_CACHE_MAX = 1024;
 
     /**
-     * An encoded OID longer than this is not cached when decoded, as the cache would hold on to whatever a peer sends.
+     * An encoded OID longer than this is not cached, as the cache would hold on to whatever a peer sends.
      */
     private const OID_CACHE_MAX_LENGTH = 64;
 
@@ -809,11 +809,15 @@ class BerEncoder implements EncoderInterface
         if (isset(self::$relativeOidEncodeCache[$value])) {
             return self::$relativeOidEncodeCache[$value];
         }
+        $bytes = $this->doEncodeRelativeOid($value);
+        if (strlen($bytes) > self::OID_CACHE_MAX_LENGTH) {
+            return $bytes;
+        }
         if (count(self::$relativeOidEncodeCache) >= self::OID_CACHE_MAX) {
             unset(self::$relativeOidEncodeCache[array_key_first(self::$relativeOidEncodeCache)]);
         }
 
-        return self::$relativeOidEncodeCache[$value] = $this->doEncodeRelativeOid($value);
+        return self::$relativeOidEncodeCache[$value] = $bytes;
     }
 
     /**
@@ -827,11 +831,15 @@ class BerEncoder implements EncoderInterface
         if (isset(self::$oidEncodeCache[$value])) {
             return self::$oidEncodeCache[$value];
         }
+        $bytes = $this->doEncodeOid($value);
+        if (strlen($bytes) > self::OID_CACHE_MAX_LENGTH) {
+            return $bytes;
+        }
         if (count(self::$oidEncodeCache) >= self::OID_CACHE_MAX) {
             unset(self::$oidEncodeCache[array_key_first(self::$oidEncodeCache)]);
         }
 
-        return self::$oidEncodeCache[$value] = $this->doEncodeOid($value);
+        return self::$oidEncodeCache[$value] = $bytes;
     }
 
     /**
