@@ -214,6 +214,21 @@ final class DerEncoderTest extends TestCase
         );
     }
 
+    public function test_it_should_keep_the_order_of_children_with_the_same_tag_when_encoding_a_decoded_set_of(): void
+    {
+        $bytes = $this->subject->encode(Asn1::setOf(
+            Asn1::sequence(Asn1::integer(1)),
+            Asn1::sequence(Asn1::integer(2)),
+            Asn1::sequence(Asn1::integer(3)),
+        ));
+
+        # A set of is decoded as a set, as the two share the same tag.
+        self::assertSame(
+            bin2hex($bytes),
+            bin2hex($this->subject->encode($this->subject->decode($bytes))),
+        );
+    }
+
     public function test_it_should_encode_using_the_shortest_possible_definite_length_form(): void
     {
         self::assertSame(

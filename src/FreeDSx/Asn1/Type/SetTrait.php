@@ -52,7 +52,7 @@ trait SetTrait
             usort($children[$class], function ($a, $b) {
                 /* @var AbstractType $a
                  * @var AbstractType $b */
-                return ($a->getTagNumber() < $b->getTagNumber()) ? -1 : 1;
+                return $a->getTagNumber() <=> $b->getTagNumber();
             });
         }
 
