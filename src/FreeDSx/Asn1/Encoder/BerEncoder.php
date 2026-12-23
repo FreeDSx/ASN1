@@ -44,15 +44,10 @@ use function extension_loaded;
 use function floor;
 use function gmp_abs;
 use function gmp_add;
-use function gmp_and;
-use function gmp_div;
 use function gmp_export;
 use function gmp_import;
 use function gmp_init;
-use function gmp_intval;
 use function gmp_neg;
-use function gmp_or;
-use function gmp_pow;
 use function gmp_strval;
 use function gmp_sub;
 use function hex2bin;
@@ -680,31 +675,51 @@ class BerEncoder implements EncoderInterface
      */
     protected function intToVlqBytes($int)
     {
-        $bigint = is_float($int + 0);
-        $this->throwIfBigIntGmpNeeded($bigint);
+        if (is_float($int + 0)) {
+            $this->throwIfBigIntGmpNeeded(true);
 
-        if ($bigint) {
-            $int = gmp_init($int);
-            $bytes = chr(gmp_intval(gmp_and(gmp_init(0x7f), $int)));
-            $int = gmp_div($int, gmp_pow(2, 7));
-            $intVal = gmp_intval($int);
-        } else {
-            $bytes = chr(0x7f & $int);
-            $int >>= 7;
-            $intVal = $int;
+            return $this->bigIntToVlqBytes($int);
         }
 
-        while ($intVal > 0) {
-            if ($bigint) {
-                $bytes = chr(gmp_intval(gmp_or(gmp_and(gmp_init(0x7f), $int), gmp_init(0x80)))) . $bytes;
-                $int = gmp_div($int, gmp_pow('2', 7));
-                $intVal = gmp_intval($int);
-            } else {
-                $bytes = chr((0x7f & $int) | 0x80) . $bytes;
-                $int >>= 7;
-                $intVal = $int;
+        $bytes = chr(0x7f & $int);
+        $int >>= 7;
+
+        while ($int > 0) {
+            $bytes = chr((0x7f & $int) | 0x80) . $bytes;
+            $int >>= 7;
+        }
+
+        return $bytes;
+    }
+
+    /**
+     * Regroups the octets of a single export into the 7 bits of each VLQ byte. Shifting the number a byte at a time
+     * instead takes quadratic time.
+     *
+     * @param string|int $int
+     */
+    private function bigIntToVlqBytes($int): string
+    {
+        $octets = gmp_export(gmp_init($int));
+        $length = strlen($octets);
+
+        # Zero bits are assumed in front of the first octet, so that the last one ends on a 7 bit boundary.
+        $bits = (7 - ($length % 7)) % 7;
+        $pending = 0;
+        $bytes = '';
+        for ($i = 0; $i < $length; $i++) {
+            $pending = ($pending << 8) | ord($octets[$i]);
+            $bits += 8;
+            while ($bits >= 7) {
+                $bits -= 7;
+                $bytes .= chr(($pending >> $bits) | 0x80);
+                $pending &= (1 << $bits) - 1;
             }
         }
+        $bytes = ltrim($bytes, "\x80");
+        # The last byte has the MSB clear.
+        $last = strlen($bytes) - 1;
+        $bytes[$last] = chr(ord($bytes[$last]) & 0x7f);
 
         return $bytes;
     }
