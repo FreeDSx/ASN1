@@ -362,42 +362,20 @@ class BerEncoder implements EncoderInterface
             # Less than or equal to 30 is a low tag number represented in a single byte.
             # A high tag number is determined using VLQ (like the OID identifier encoding) of the subsequent bytes.
             if ($tagNumber > 30) {
-                # It must use the shortest encoding (X.690 8.1.2).
-                if ($this->pos < $this->maxLen && ord($this->binary[$this->pos]) === 0x80) {
-                    throw new EncoderException('The tag number cannot begin with a zero octet.');
-                }
-                $this->validateTagNumberLength();
-                try {
-                    $tagNumber = $this->getVlqBytesToInt();
-                    # It's possible we only got part of the VLQ for the high tag, as there is no way to know its ending length.
-                } catch (EncoderException $e) {
-                    if ($isRoot) {
-                        throw new PartialPduException(
-                            'Not enough data to decode the high tag number. No ending byte encountered for the VLQ bytes.'
-                        );
-                    }
-                    throw $e;
-                }
-                if (is_int($tagNumber) && $tagNumber < 31) {
-                    throw new EncoderException('A tag number below 31 must be encoded in a single octet.');
-                }
+                $tagNumber = $this->decodeHighTagNumber($isRoot);
             }
 
-            # Only the root can be partial. A child must fit in its parent, which has fully arrived.
             if ($this->pos >= $this->maxLen) {
-                if ($isRoot) {
-                    throw new PartialPduException('Not enough data to decode the length.');
-                }
-                throw new EncoderException('Not enough data to decode the length of the element.');
+                $this->throwMissingLength($isRoot);
             }
             $length = ord($this->binary[$this->pos++]);
             if ($length === 128) {
                 throw new EncoderException('Indefinite length encoding is not currently supported.');
             }
+            if ($length > 128 && !$isRoot && ($length & ~0x80) > ($this->maxLen - $this->pos)) {
+                $this->throwMissingLength($isRoot);
+            }
             if ($length > 128) {
-                if (!$isRoot && ($length & ~0x80) > ($this->maxLen - $this->pos)) {
-                    throw new EncoderException('Not enough data to decode the length of the element.');
-                }
                 $length = $this->decodeLongDefiniteLength($length);
             }
             $tagType = ($class === AbstractType::TAG_CLASS_UNIVERSAL) ? $tagNumber : ($this->tmpTagMap[$class][$tagNumber] ?? null);
@@ -549,6 +527,54 @@ class BerEncoder implements EncoderInterface
         }
 
         return $type;
+    }
+
+    /**
+     * A high tag number must use the shortest encoding (X.690 8.1.2).
+     *
+     * @return string|int
+     * @throws EncoderException
+     * @throws PartialPduException
+     */
+    private function decodeHighTagNumber(bool $isRoot)
+    {
+        if ($this->pos < $this->maxLen && ord($this->binary[$this->pos]) === 0x80) {
+            throw new EncoderException('The tag number cannot begin with a zero octet.');
+        }
+        $this->validateTagNumberLength();
+
+        try {
+            $tagNumber = $this->getVlqBytesToInt();
+        } catch (EncoderException $e) {
+            if (!$isRoot) {
+                throw $e;
+            }
+
+            # It's possible we only got part of the VLQ for the high tag, as there is no way to know its ending length.
+            throw new PartialPduException(
+                'Not enough data to decode the high tag number. No ending byte encountered for the VLQ bytes.'
+            );
+        }
+        if (is_int($tagNumber) && $tagNumber < 31) {
+            throw new EncoderException('A tag number below 31 must be encoded in a single octet.');
+        }
+
+        return $tagNumber;
+    }
+
+    /**
+     * Only the root can be partial. A child must fit in its parent, which has fully arrived.
+     *
+     * @throws EncoderException
+     * @throws PartialPduException
+     */
+    private function throwMissingLength(bool $isRoot): void
+    {
+        if ($isRoot) {
+            throw new PartialPduException('Not enough data to decode the length.');
+        }
+
+        throw new EncoderException('Not enough data to decode the length of the element.');
     }
 
     /**
