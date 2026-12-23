@@ -1845,6 +1845,37 @@ final class BerEncoderTest extends TestCase
         self::assertLessThan(500_000, memory_get_usage() - $before);
     }
 
+    public function test_it_should_encode_a_large_subidentifier_in_linear_time(): void
+    {
+        if (!extension_loaded('gmp')) {
+            self::markTestSkipped('The GMP extension must be loaded for bigint tests.');
+        }
+        $type = new RelativeOidType(gmp_strval(gmp_sub(gmp_pow(2, 7 * 262144), 1)));
+
+        $startedAt = hrtime(true);
+        $bytes = $this->subject->encode($type);
+
+        # Shifting the number for each byte takes several seconds.
+        self::assertLessThan(2, (hrtime(true) - $startedAt) / 1e9);
+        self::assertSame(
+            "\x0d\x83\x04\x00\x00" . str_repeat("\xff", 262143) . "\x7f",
+            $bytes,
+        );
+    }
+
+    public function test_it_should_encode_a_subidentifier_with_its_low_bits_clear(): void
+    {
+        if (!extension_loaded('gmp')) {
+            self::markTestSkipped('The GMP extension must be loaded for bigint tests.');
+        }
+
+        # The number is 2^70.
+        self::assertSame(
+            hex2bin('0d0b8180808080808080808000'),
+            $this->subject->encode(new RelativeOidType('1180591620717411303424')),
+        );
+    }
+
     public function test_it_should_encode_a_relative_oid(): void
     {
         self::assertSame(
