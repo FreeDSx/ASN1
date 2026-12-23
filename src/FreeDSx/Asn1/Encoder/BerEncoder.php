@@ -545,7 +545,11 @@ class BerEncoder implements EncoderInterface
         # Base 256 encoded
         $length = 0;
         for ($this->pos; $this->pos < $endAt; $this->pos++) {
-            $length = $length * 256 + ord($this->binary[$this->pos]);
+            # Checked on the value, as leading zero octets are allowed (RFC 3417, Section 8).
+            if ($length > (PHP_INT_MAX >> 8)) {
+                throw new EncoderException('The decoded length is larger than the max int size.');
+            }
+            $length = ($length << 8) | ord($this->binary[$this->pos]);
         }
 
         return $length;
