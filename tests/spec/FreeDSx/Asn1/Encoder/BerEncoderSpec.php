@@ -1061,4 +1061,15 @@ class BerEncoderSpec extends ObjectBehavior
 
         $this->shouldThrow(PduDepthException::class)->during('decode', [$bytes]);
     }
+
+    public function it_should_throw_an_encoder_exception_on_a_length_larger_than_the_max_int()
+    {
+        $this->shouldThrow(EncoderException::class)->during('decode', [hex2bin('0488ffffffffffffffff')]);
+        $this->shouldThrow(EncoderException::class)->during('decode', [hex2bin('300a0488ffffffffffffffff')]);
+    }
+
+    public function it_should_decode_a_length_with_leading_zeros()
+    {
+        $this->decode(hex2bin('048a00000000000000000001') . 'a')->getValue()->shouldBeEqualTo('a');
+    }
 }
