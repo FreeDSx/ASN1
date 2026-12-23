@@ -1013,7 +1013,8 @@ class BerEncoder implements EncoderInterface
         if ($firstPart < 80) {
             $oid = floor($firstPart / 40) . '.' . ($firstPart % 40);
         } else {
-            $isBigInt = ($firstPart > PHP_INT_MAX);
+            # Only a value past PHP_INT_MAX is a string. Comparing the two as numbers would lose precision.
+            $isBigInt = is_string($firstPart);
             $this->throwIfBigIntGmpNeeded($isBigInt);
             # In this case, the first identifier is always 2.
             # But there is no limit on the value of the second identifier.
