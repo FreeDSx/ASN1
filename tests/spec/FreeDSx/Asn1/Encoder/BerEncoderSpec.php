@@ -1072,4 +1072,33 @@ class BerEncoderSpec extends ObjectBehavior
     {
         $this->decode(hex2bin('048a00000000000000000001') . 'a')->getValue()->shouldBeEqualTo('a');
     }
+
+    public function it_should_throw_an_encoder_exception_on_a_child_that_runs_past_its_parent()
+    {
+        # The length, the length octets, and the high tag number of the child.
+        $this->shouldThrow(EncoderException::class)->during('decode', [hex2bin('3006300204034142') . 'C']);
+        $this->shouldThrow(new EncoderException('Not enough data to decode the length of the element.'))
+            ->during('decode', [hex2bin('300730030482000100')]);
+        $this->shouldThrow(EncoderException::class)->during('decode', [hex2bin('300630025f810100')]);
+    }
+
+    public function it_should_throw_an_encoder_exception_on_a_child_without_a_length()
+    {
+        $this->shouldThrow(new EncoderException('Not enough data to decode the length of the element.'))
+            ->during('decode', [hex2bin('300104')]);
+        $this->shouldThrow(new EncoderException('Not enough data to decode the length of the element.'))
+            ->during('decode', [hex2bin('300401010004')]);
+    }
+
+    public function it_should_throw_a_partial_pdu_exception_on_a_root_high_tag_without_a_length()
+    {
+        $this->shouldThrow(new PartialPduException('Not enough data to decode the length.'))
+            ->during('decode', [hex2bin('5f8101')]);
+    }
+
+    public function it_should_not_decode_past_the_root_type()
+    {
+        $this->decode(hex2bin('30053003020101020102'))->getChildren()->shouldHaveCount(1);
+        $this->getLastPosition()->shouldBeEqualTo(7);
+    }
 }
