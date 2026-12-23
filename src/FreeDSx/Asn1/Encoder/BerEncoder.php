@@ -75,6 +75,7 @@ use function gmp_mul;
 use function gmp_neg;
 use function gmp_or;
 use function gmp_pow;
+use function gmp_sign;
 use function gmp_strval;
 use function gmp_sub;
 use function hex2bin;
@@ -110,11 +111,6 @@ class BerEncoder implements EncoderInterface
      * Used to represent a bool true binary string.
      */
     protected const BOOL_TRUE = "\xff";
-
-    /**
-     * Anything greater than this we assume we may need to deal with a bigint in an OIDs second component.
-     */
-    protected const MAX_SECOND_COMPONENT = PHP_INT_MAX - 80;
 
     /**
      * Per-cache entry cap for OID memoization.
@@ -743,7 +739,8 @@ class BerEncoder implements EncoderInterface
             $int = gmp_init($int);
             $bytes = chr(gmp_intval(gmp_and(gmp_init(0x7f), $int)));
             $int = gmp_div($int, gmp_pow(2, 7));
-            $intVal = gmp_intval($int);
+            # Only the sign is needed, as an int holds just the low bits of a larger number, which may all be zero.
+            $intVal = gmp_sign($int);
         } else {
             $bytes = chr(0x7f & $int);
             $int >>= 7;
@@ -754,7 +751,7 @@ class BerEncoder implements EncoderInterface
             if ($bigint) {
                 $bytes = chr(gmp_intval(gmp_or(gmp_and(gmp_init(0x7f), $int), gmp_init(0x80)))) . $bytes;
                 $int = gmp_div($int, gmp_pow('2', 7));
-                $intVal = gmp_intval($int);
+                $intVal = gmp_sign($int);
             } else {
                 $bytes = chr((0x7f & $int) | 0x80) . $bytes;
                 $int >>= 7;
@@ -1117,8 +1114,8 @@ class BerEncoder implements EncoderInterface
         if ($firstPart < 80) {
             $oid = floor($firstPart / 40) . '.' . ($firstPart % 40);
         } else {
-            $isBigInt = ($firstPart > PHP_INT_MAX);
-            $this->throwIfBigIntGmpNeeded($isBigInt);
+            # Only a value past PHP_INT_MAX is a string. Comparing it to an int would round both to a float.
+            $isBigInt = is_string($firstPart);
             # In this case, the first identifier is always 2.
             # But there is no limit on the value of the second identifier.
             $oid = '2.' . ($isBigInt ? gmp_strval(gmp_sub($firstPart, '80')) : (int) $firstPart - 80);
@@ -1709,11 +1706,11 @@ class BerEncoder implements EncoderInterface
         }
 
         # The first and second components of the OID are represented using the formula: (X * 40) + Y
-        if ($oids[1] > self::MAX_SECOND_COMPONENT) {
+        $firstAndSecond = ($oids[0] * 40) + $oids[1];
+        # The sum only becomes a float when it passes PHP_INT_MAX.
+        if (is_float($firstAndSecond)) {
             $this->throwIfBigIntGmpNeeded(true);
             $firstAndSecond = gmp_strval(gmp_add((string) ($oids[0] * 40), $oids[1]));
-        } else {
-            $firstAndSecond = ($oids[0] * 40) + $oids[1];
         }
         $bytes = $this->intToVlqBytes($firstAndSecond);
 

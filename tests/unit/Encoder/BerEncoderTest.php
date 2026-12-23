@@ -1229,6 +1229,43 @@ final class BerEncoderTest extends TestCase
         );
     }
 
+    #[DataProvider('largeOidComponentProvider')]
+    public function test_it_should_encode_and_decode_an_oid_with_a_component_around_or_above_the_native_int_range(
+        string $oid,
+        string $hex,
+    ): void {
+        if (!extension_loaded('gmp')) {
+            self::markTestSkipped('The GMP extension must be loaded for bigint tests.');
+        }
+
+        self::assertSame(
+            $hex,
+            bin2hex($this->subject->encode(new OidType($oid))),
+        );
+        self::assertSame(
+            $oid,
+            $this->subject->decode(hex2bin($hex))->getValue(),
+        );
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function largeOidComponentProvider(): array
+    {
+        return [
+            'a second component that reaches 2^63 - 1 with the first' => ['2.9223372036854775727', '0609ffffffffffffffff7f'],
+            'a second component that reaches 2^63 with the first' => ['2.9223372036854775728', '060a81808080808080808000'],
+            'a second component of 2^63 - 1' => ['2.9223372036854775807', '060a8180808080808080804f'],
+            'a second component of 2^63' => ['2.9223372036854775808', '060a81808080808080808050'],
+            'a component of 2^70' => ['1.2.1180591620717411303424', '060c2a8180808080808080808000'],
+            'a component of 2^127' => [
+                '2.25.170141183460469231731687303715884105728',
+                '06146982808080808080808080808080808080808000',
+            ],
+        ];
+    }
+
     public function test_it_should_encode_an_oid_with_a_bigint(): void
     {
         if (!extension_loaded('gmp')) {
