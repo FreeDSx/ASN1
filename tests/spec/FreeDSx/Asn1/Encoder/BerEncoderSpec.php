@@ -822,12 +822,12 @@ class BerEncoderSpec extends ObjectBehavior
 
     public function it_should_throw_a_partial_pdu_exception_on_a_root_type_with_no_high_tag_ending()
     {
-        $this->shouldThrow(PartialPduException::class)->during('decode', [hex2bin('5f8080')]);
+        $this->shouldThrow(PartialPduException::class)->during('decode', [hex2bin('5f8180')]);
     }
 
     public function it_should_throw_an_encoder_exception_on_a_non_root_type_with_no_high_tag_ending()
     {
-        $this->shouldThrow(EncoderException::class)->during('decode', [hex2bin('30035f8080')]);
+        $this->shouldThrow(EncoderException::class)->during('decode', [hex2bin('30035f8180')]);
     }
 
     public function it_should_encode_a_high_tag_number_properly()
@@ -1122,5 +1122,14 @@ class BerEncoderSpec extends ObjectBehavior
     {
         $this->shouldThrow(EncoderException::class)->during('decode', [hex2bin('030101')]);
         $this->decode(hex2bin('030100'))->getValue()->shouldBeEqualTo('');
+    }
+
+    public function it_should_throw_an_encoder_exception_on_a_tag_number_not_in_its_shortest_encoding()
+    {
+        $this->shouldThrow(new EncoderException('The tag number cannot begin with a zero octet.'))
+            ->during('decode', [hex2bin('5f80810100')]);
+        $this->shouldThrow(new EncoderException('A tag number below 31 must be encoded in a single octet.'))
+            ->during('decode', [hex2bin('5f1e00')]);
+        $this->decode(hex2bin('5f1f00'))->getTagNumber()->shouldBeEqualTo(31);
     }
 }

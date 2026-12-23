@@ -354,6 +354,10 @@ class BerEncoder implements EncoderInterface
             # Less than or equal to 30 is a low tag number represented in a single byte.
             # A high tag number is determined using VLQ (like the OID identifier encoding) of the subsequent bytes.
             if ($tagNumber > 30) {
+                # It must use the shortest encoding (X.690 8.1.2).
+                if ($this->pos < $this->maxLen && ord($this->binary[$this->pos]) === 0x80) {
+                    throw new EncoderException('The tag number cannot begin with a zero octet.');
+                }
                 try {
                     $tagNumber = $this->getVlqBytesToInt();
                     # It's possible we only got part of the VLQ for the high tag, as there is no way to know its ending length.
@@ -364,6 +368,9 @@ class BerEncoder implements EncoderInterface
                         );
                     }
                     throw $e;
+                }
+                if (is_int($tagNumber) && $tagNumber < 31) {
+                    throw new EncoderException('A tag number below 31 must be encoded in a single octet.');
                 }
             }
 
