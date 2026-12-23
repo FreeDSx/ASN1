@@ -1009,4 +1009,13 @@ class BerEncoderSpec extends ObjectBehavior
         }
         $this->decode(hex2bin('0d0ab8be939794abac879a1c'))->getValue()->shouldBeEqualTo('520987202797233622300');
     }
+
+    public function it_should_decode_an_oid_with_a_first_subidentifier_just_past_the_max_int()
+    {
+        if (!extension_loaded('gmp')) {
+            throw new SkippingException('The GMP extension must be loaded for bigint specs.');
+        }
+        # The first subidentifier is 2^63.
+        $this->decode(hex2bin('060a81808080808080808000'))->getValue()->shouldBeEqualTo('2.9223372036854775728');
+    }
 }
