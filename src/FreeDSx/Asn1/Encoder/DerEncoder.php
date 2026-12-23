@@ -61,6 +61,32 @@ class DerEncoder extends BerEncoder
 
     /**
      * {@inheritdoc}
+     *
+     * @return AbstractType<mixed>
+     */
+    protected function decodeContent(
+        int|string $tagType,
+        int|string|null $tagNumber,
+        int $class,
+        bool $isConstructed,
+        int $length,
+    ): AbstractType {
+        # Refused up front, as the segments of a constructed bit string do not begin with an unused bits octet.
+        if ($isConstructed && $tagType === AbstractType::TAG_TYPE_BIT_STRING) {
+            throw new EncoderException('The bit string must be primitive. It cannot be constructed.');
+        }
+
+        return parent::decodeContent(
+            $tagType,
+            $tagNumber,
+            $class,
+            $isConstructed,
+            $length,
+        );
+    }
+
+    /**
+     * {@inheritdoc}
      */
     protected function decodeLongDefiniteLength(
         string $bytes,
