@@ -9,6 +9,7 @@ CHANGELOG
 * Fix the error thrown when decoding a length over the max int.
 * Add a "max_depth" option to limit nesting when decoding. Defaults to 128.
 * Limit the size of tag numbers when decoding.
+* Reduce memory usage when decoding nested incomplete types.
 * Better handle malformed lengths, OIDs, bit strings, and tag numbers when decoding.
 
 0.4.9 (2026-12-04)

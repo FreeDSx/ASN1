@@ -1176,4 +1176,69 @@ class BerEncoderSpec extends ObjectBehavior
         $this->encode(new RelativeOidType('1180591620717411303424'))
             ->shouldBeEqualTo(hex2bin('0d0b8180808080808080808000'));
     }
+
+    public function it_should_complete_a_large_type_in_place_within_the_buffer_it_was_found_in()
+    {
+        $tagged = (new SequenceType(new BooleanType(true), new OctetStringType(str_repeat('a', 2000))))
+            ->setTagClass(AbstractType::TAG_CLASS_CONTEXT_SPECIFIC)
+            ->setTagNumber(0);
+        $encoder = $this->getWrappedObject();
+        $bytes = $encoder->encode(new SequenceType($tagged, new OctetStringType('z')));
+
+        $found = $this->decode($bytes)->getChild(0);
+        $found->shouldBeAnInstanceOf(IncompleteType::class);
+        $found->getOffset()->shouldBeEqualTo(8);
+        $found->getLength()->shouldBeEqualTo(2007);
+
+        $this->complete($encoder->decode($bytes)->getChild(0), AbstractType::TAG_TYPE_SEQUENCE)
+            ->shouldBeLike($tagged);
+    }
+
+    public function it_should_only_share_the_buffer_of_an_incomplete_type_that_is_long_enough()
+    {
+        $short = $this->decode("\x81\x82\x03\xff" . str_repeat('a', 1023));
+        $short->getOffset()->shouldBeEqualTo(0);
+        $short->getValue()->shouldBeEqualTo(str_repeat('a', 1023));
+
+        $long = $this->decode("\x81\x82\x04\x00" . str_repeat('a', 1024));
+        $long->getOffset()->shouldBeEqualTo(4);
+        $long->getValue()->shouldBeEqualTo(str_repeat('a', 1024));
+    }
+
+    public function it_should_not_read_past_a_large_incomplete_type_when_its_buffer_carries_on()
+    {
+        $found = $this->getWrappedObject()->decode(
+            hex2bin('30820455a082044c04820449') . str_repeat('a', 1096) . hex2bin('0403616263')
+        )->getChild(0);
+
+        $this->shouldThrow(new EncoderException('The expected byte length was 1097, but received 1096.'))
+            ->during('complete', [$found, AbstractType::TAG_TYPE_SEQUENCE]);
+    }
+
+    public function it_should_not_copy_the_buffer_for_each_nested_incomplete_type()
+    {
+        $encoder = $this->getWrappedObject();
+        $value = str_repeat('a', 1048576);
+        $type = new OctetStringType($value);
+        for ($i = 0; $i < 20; $i++) {
+            $type = (new SequenceType($type))
+                ->setTagClass(AbstractType::TAG_CLASS_CONTEXT_SPECIFIC)
+                ->setTagNumber(0);
+        }
+        $bytes = $encoder->encode($type);
+        unset($type);
+
+        $before = memory_get_usage();
+        $levels = [$encoder->decode($bytes)];
+        while (end($levels) instanceof IncompleteType) {
+            $levels[] = $encoder->complete(end($levels), AbstractType::TAG_TYPE_SEQUENCE)->getChild(0);
+        }
+
+        if ((memory_get_usage() - $before) > (4 * strlen($value))) {
+            throw new FailureException('The buffer was copied for the nested types.');
+        }
+        if (count($levels) !== 21 || end($levels)->getValue() !== $value) {
+            throw new FailureException('The nested types were not decoded correctly.');
+        }
+    }
 }
