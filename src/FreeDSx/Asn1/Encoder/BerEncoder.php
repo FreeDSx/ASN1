@@ -1038,6 +1038,7 @@ class BerEncoder implements EncoderInterface
         if ($length === 0) {
             throw new EncoderException('Zero length not permitted for an OID type.');
         }
+        $this->validateLastSubIdentifier($length);
         # We need to get the first part here, as it's used to determine the first 2 components.
         $startedAt = $this->pos;
         $firstPart = $this->getVlqBytesToInt();
@@ -1070,6 +1071,7 @@ class BerEncoder implements EncoderInterface
         if ($length === 0) {
             throw new EncoderException('Zero length not permitted for an OID type.');
         }
+        $this->validateLastSubIdentifier($length);
         $oid = '';
         $endAt = $this->pos + $length;
 
@@ -1078,6 +1080,19 @@ class BerEncoder implements EncoderInterface
         }
 
         return $oid;
+    }
+
+    /**
+     * The last byte of an OID must have bit 8 clear (X.690 8.19.2), or decoding would run past its end.
+     *
+     * @param int $length
+     * @throws EncoderException
+     */
+    private function validateLastSubIdentifier($length): void
+    {
+        if ((ord($this->binary[$this->pos + $length - 1]) & 0x80) !== 0) {
+            throw new EncoderException('The encoded OID is malformed. Its last subidentifier has no ending byte.');
+        }
     }
 
     /**
@@ -1095,6 +1110,10 @@ class BerEncoder implements EncoderInterface
      */
     protected function decodeBitString($length): string
     {
+        # X.690 8.6.2 always starts the contents with the octet counting the unused bits.
+        if ($length < 1) {
+            throw new EncoderException('The encoded bit string is malformed. It has no unused bits octet.');
+        }
         # The first byte represents the number of unused bits at the end.
         $unused = ord($this->binary[$this->pos++]);
 
@@ -1104,11 +1123,10 @@ class BerEncoder implements EncoderInterface
                 $unused
             ));
         }
-        if ($unused > 0 && $length < 1) {
+        if ($unused > 0 && $length === 1) {
             throw new EncoderException(sprintf(
-                'If the bit string is empty the unused bits must be set to 0. However, it is set to %s with %s octets.',
-                $unused,
-                $length
+                'If the bit string is empty the unused bits must be set to 0. However, it is set to %s.',
+                $unused
             ));
         }
         $length--;
