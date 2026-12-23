@@ -145,6 +145,48 @@ final class DerEncoderTest extends TestCase
         $this->subject->decode(hex2bin('0101a0'));
     }
 
+    #[DataProvider('paddedValueProvider')]
+    public function test_it_should_not_allow_an_integer_or_oid_that_is_not_in_the_shortest_form(
+        string $hex,
+        string $message,
+    ): void {
+        # BER decodes some of these, which must not carry over from its cache of decoded OIDs.
+        Encoders::ber()->decode(hex2bin($hex));
+
+        $this->expectException(EncoderException::class);
+        $this->expectExceptionMessage($message);
+
+        $this->subject->decode(hex2bin($hex));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function paddedValueProvider(): array
+    {
+        $integer = 'The integer must be encoded in the fewest possible octets, but it is not.';
+        $oid = 'An OID subidentifier must be encoded in the fewest possible octets, but it is not.';
+
+        return [
+            'a positive integer' => ['0202007f', $integer],
+            'a negative integer' => ['0202ff80', $integer],
+            'an integer longer than a native int' => ['0209000000000000000001', $integer],
+            'an integer in a sequence' => ['300402020001', $integer],
+            'an enumerated' => ['0a020001', $integer],
+            'the first subidentifier of an OID' => ['0603802a03', $oid],
+            'a later subidentifier of an OID' => ['06042a808003', $oid],
+            'a relative OID' => ['0d02800a', $oid],
+        ];
+    }
+
+    public function test_it_should_decode_an_integer_or_oid_in_the_shortest_form(): void
+    {
+        self::assertSame(128, $this->subject->decode(hex2bin('02020080'))->getValue());
+        self::assertSame(-129, $this->subject->decode(hex2bin('0202ff7f'))->getValue());
+        self::assertSame(0, $this->subject->decode(hex2bin('020100'))->getValue());
+        self::assertSame('1.2.16384', $this->subject->decode(hex2bin('06042a818000'))->getValue());
+    }
+
     public function test_it_should_encode_a_true_bool_to_255(): void
     {
         self::assertSame(

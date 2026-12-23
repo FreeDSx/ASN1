@@ -18,10 +18,12 @@ use FreeDSx\Asn1\Type\SetOfType;
 use function count;
 use function end;
 use function ord;
+use function preg_match;
 use function reset;
 use function str_pad;
 use function strcmp;
 use function strlen;
+use function substr;
 use function usort;
 
 /**
@@ -56,6 +58,60 @@ trait CerDerTrait
         }
 
         return parent::decodeBoolean();
+    }
+
+    /**
+     * {@inheritdoc}
+     *
+     * @throws EncoderException
+     */
+    protected function decodeInteger($length)
+    {
+        # A native int is checked when it is read, as the children of a constructed type are read directly.
+        if ($length > PHP_INT_SIZE) {
+            $this->validateShortestInteger((string) $this->binary, $this->pos, $length);
+        }
+
+        return parent::decodeInteger($length);
+    }
+
+    /**
+     * {@inheritdoc}
+     *
+     * @throws EncoderException
+     */
+    protected function readNativeInteger(
+        string $bytes,
+        int $pos,
+        int $length,
+    ): int {
+        $this->validateShortestInteger($bytes, $pos, $length);
+
+        return parent::readNativeInteger($bytes, $pos, $length);
+    }
+
+    /**
+     * {@inheritdoc}
+     *
+     * @throws EncoderException
+     */
+    protected function decodeOid($length): string
+    {
+        $this->validateShortestSubIdentifiers($length);
+
+        return parent::decodeOid($length);
+    }
+
+    /**
+     * {@inheritdoc}
+     *
+     * @throws EncoderException
+     */
+    protected function decodeRelativeOid($length): string
+    {
+        $this->validateShortestSubIdentifiers($length);
+
+        return parent::decodeRelativeOid($length);
     }
 
     /**
@@ -174,5 +230,40 @@ trait CerDerTrait
         }
 
         return $bytes;
+    }
+
+    /**
+     * X.690 Section 8.3.2. The first nine bits of an integer cannot all be the same.
+     *
+     * @throws EncoderException
+     */
+    private function validateShortestInteger(
+        string $bytes,
+        int $pos,
+        int $length,
+    ): void {
+        if ($length < 2) {
+            return;
+        }
+        $first = ord($bytes[$pos]);
+        $isNextNegative = ord($bytes[$pos + 1]) > 127;
+
+        if (($first === 0x00 && !$isNextNegative) || ($first === 0xff && $isNextNegative)) {
+            throw new EncoderException('The integer must be encoded in the fewest possible octets, but it is not.');
+        }
+    }
+
+    /**
+     * X.690 Sections 8.19.2 and 8.20.2. The first octet of a subidentifier cannot be 0x80, which only adds padding.
+     *
+     * @throws EncoderException
+     */
+    private function validateShortestSubIdentifiers(int $length): void
+    {
+        $bytes = substr((string) $this->binary, $this->pos, $length);
+
+        if (preg_match('/(?:^|[\x00-\x7f])\x80/D', $bytes) === 1) {
+            throw new EncoderException('An OID subidentifier must be encoded in the fewest possible octets, but it is not.');
+        }
     }
 }
