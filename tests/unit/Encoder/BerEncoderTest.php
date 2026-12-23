@@ -1876,6 +1876,21 @@ final class BerEncoderTest extends TestCase
         );
     }
 
+    public function test_it_should_not_keep_long_oids_in_the_encode_cache(): void
+    {
+        $this->subject->encode(new OidType('1.2.3'));
+        $before = memory_get_usage();
+
+        for ($i = 0; $i < 100; $i++) {
+            $value = "1.2.$i" . str_repeat('.1', 16384);
+            $this->subject->encode(new OidType($value));
+            $this->subject->encode(new RelativeOidType($value));
+        }
+        unset($value);
+
+        self::assertLessThan(500_000, memory_get_usage() - $before);
+    }
+
     public function test_it_should_encode_a_relative_oid(): void
     {
         self::assertSame(
