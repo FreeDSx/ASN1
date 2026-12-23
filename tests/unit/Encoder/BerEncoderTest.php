@@ -1342,6 +1342,18 @@ final class BerEncoderTest extends TestCase
         );
     }
 
+    public function test_it_should_encode_an_oid_with_a_second_component_just_past_the_max_int(): void
+    {
+        if (!extension_loaded('gmp')) {
+            self::markTestSkipped('The GMP extension must be loaded for bigint tests.');
+        }
+
+        self::assertSame(
+            hex2bin('060A81808080808080808050'),
+            $this->subject->encode(new OidType('2.9223372036854775808')),
+        );
+    }
+
     public function test_it_should_not_accept_an_oid_with_a_first_identifier_greater_than_2(): void
     {
         $this->expectException(EncoderException::class);
