@@ -13,6 +13,7 @@ namespace spec\FreeDSx\Asn1\Encoder;
 use FreeDSx\Asn1\Encoder\BerEncoder;
 use FreeDSx\Asn1\Exception\EncoderException;
 use FreeDSx\Asn1\Exception\PartialPduException;
+use FreeDSx\Asn1\Exception\PduDepthException;
 use FreeDSx\Asn1\Type\AbstractType;
 use FreeDSx\Asn1\Type\BitStringType;
 use FreeDSx\Asn1\Type\BmpStringType;
@@ -57,9 +58,10 @@ class BerEncoderSpec extends ObjectBehavior
 
     public function it_should_set_options()
     {
-        $this->setOptions(['bitstring_padding' => '1']);
+        $this->setOptions(['bitstring_padding' => '1', 'max_depth' => 16]);
         $this->getOptions()->shouldBeEqualTo([
             'bitstring_padding' => '1',
+            'max_depth' => 16,
         ]);
     }
 
@@ -67,6 +69,7 @@ class BerEncoderSpec extends ObjectBehavior
     {
         $this->getOptions()->shouldBeEqualTo([
             'bitstring_padding' => '0',
+            'max_depth' => 128,
         ]);
     }
 
@@ -1017,5 +1020,45 @@ class BerEncoderSpec extends ObjectBehavior
         }
         # The first subidentifier is 2^63.
         $this->decode(hex2bin('060a81808080808080808000'))->getValue()->shouldBeEqualTo('2.9223372036854775728');
+    }
+
+    public function it_should_ignore_an_invalid_max_depth()
+    {
+        $this->setOptions(['max_depth' => 0]);
+        $this->getOptions()->shouldHaveKeyWithValue('max_depth', 128);
+    }
+
+    public function it_should_decode_up_to_the_max_depth()
+    {
+        $this->setOptions(['max_depth' => 3]);
+
+        $this->decode(hex2bin('300430023000'))->shouldBeAnInstanceOf(SequenceType::class);
+        $this->shouldThrow(PduDepthException::class)->during('decode', [hex2bin('3006300430023000')]);
+    }
+
+    public function it_should_decode_after_the_max_depth_was_exceeded()
+    {
+        $this->setOptions(['max_depth' => 1]);
+
+        $this->shouldThrow(PduDepthException::class)->during('decode', [hex2bin('30023000')]);
+        $this->decode(hex2bin('3000'))->shouldBeAnInstanceOf(SequenceType::class);
+    }
+
+    public function it_should_not_count_siblings_towards_the_max_depth()
+    {
+        $this->setOptions(['max_depth' => 2]);
+
+        $this->decode(hex2bin('3006300030003000'))->getChildren()->shouldHaveCount(3);
+    }
+
+    public function it_should_refuse_deep_nesting_by_default()
+    {
+        $bytes = '';
+        for ($i = 0; $i < 129; $i++) {
+            $length = strlen($bytes);
+            $bytes = "\x30" . ($length < 128 ? chr($length) : "\x82" . pack('n', $length)) . $bytes;
+        }
+
+        $this->shouldThrow(PduDepthException::class)->during('decode', [$bytes]);
     }
 }
