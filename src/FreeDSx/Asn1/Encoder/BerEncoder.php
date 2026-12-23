@@ -822,7 +822,7 @@ class BerEncoder implements EncoderInterface
      */
     protected function encodeOid(OidType $type)
     {
-        /** @var int[] $oids */
+        /** @var (int|string)[] $oids */
         $oids = explode('.', $type->getValue());
         $length = count($oids);
         if ($length < 2) {
@@ -839,11 +839,11 @@ class BerEncoder implements EncoderInterface
         }
 
         # The first and second components of the OID are represented using the formula: (X * 40) + Y
-        if ($oids[1] > self::MAX_SECOND_COMPONENT) {
+        $firstAndSecond = ($oids[0] * 40) + $oids[1];
+        # The sum only becomes a float when it is past PHP_INT_MAX.
+        if (is_float($firstAndSecond)) {
             $this->throwIfBigIntGmpNeeded(true);
             $firstAndSecond = gmp_strval(gmp_add((string)($oids[0] * 40), $oids[1]));
-        } else {
-            $firstAndSecond = ($oids[0] * 40) + $oids[1];
         }
         $bytes = $this->intToVlqBytes($firstAndSecond);
 
