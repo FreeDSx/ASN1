@@ -1177,6 +1177,19 @@ final class BerEncoderTest extends TestCase
         );
     }
 
+    public function test_it_should_decode_an_oid_with_a_first_subidentifier_just_past_the_max_int(): void
+    {
+        if (!extension_loaded('gmp')) {
+            self::markTestSkipped('The GMP extension must be loaded for bigint tests.');
+        }
+
+        # The first subidentifier is 2^63.
+        self::assertSame(
+            '2.9223372036854775728',
+            $this->subject->decode(hex2bin('060a81808080808080808000'))->getValue(),
+        );
+    }
+
     public function test_it_should_decode_an_oid(): void
     {
         self::assertEquals(
