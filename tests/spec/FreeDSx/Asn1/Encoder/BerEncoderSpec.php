@@ -388,6 +388,14 @@ class BerEncoderSpec extends ObjectBehavior
         $this->encode(new OidType('2.9223372036854775728'))->shouldBeEqualTo(hex2bin('060A81808080808080808000'));
     }
 
+    public function it_should_encode_an_oid_with_a_second_component_just_past_the_max_int()
+    {
+        if (!extension_loaded('gmp')) {
+            throw new SkippingException('The GMP extension must be loaded for bigint specs.');
+        }
+        $this->encode(new OidType('2.9223372036854775808'))->shouldBeEqualTo(hex2bin('060A81808080808080808050'));
+    }
+
     public function it_should_not_accept_an_oid_with_a_first_identifier_greater_than_2()
     {
         $this->shouldThrow(EncoderException::class)->during('encode', [new OidType('3.1')]);

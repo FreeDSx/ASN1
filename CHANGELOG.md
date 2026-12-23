@@ -5,7 +5,7 @@ CHANGELOG
 -------------------
 * Fix the performance of decoding very large OID components / tag numbers (@marco8154).
 * Fix the encoding / decoding of some OIDs when a component is well over the max int.
-* Fix an OID decoding case when the second component would be near the max int as defined by PHP.
+* Fix an OID encoding / decoding case when the second component would be near the max int as defined by PHP.
 * Fix the error thrown when decoding a length over the max int.
 * Add a "max_depth" option to limit nesting when decoding. Defaults to 128.
 * Limit the size of tag numbers when decoding.
