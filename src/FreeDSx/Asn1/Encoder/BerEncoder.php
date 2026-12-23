@@ -15,6 +15,7 @@ use DateTimeZone;
 use FreeDSx\Asn1\Exception\EncoderException;
 use FreeDSx\Asn1\Exception\InvalidArgumentException;
 use FreeDSx\Asn1\Exception\PartialPduException;
+use FreeDSx\Asn1\Exception\PduDepthException;
 use FreeDSx\Asn1\Type\AbstractStringType;
 use FreeDSx\Asn1\Type\AbstractTimeType;
 use FreeDSx\Asn1\Type\AbstractType;
@@ -92,6 +93,11 @@ class BerEncoder implements EncoderInterface
     protected const MAX_SECOND_COMPONENT = PHP_INT_MAX - 80;
 
     /**
+     * More than LDAP, SNMP, or X.509 need.
+     */
+    private const DEFAULT_MAX_DEPTH = 128;
+
+    /**
      * @var array
      */
     protected $tagMap = [
@@ -107,6 +113,7 @@ class BerEncoder implements EncoderInterface
      */
     protected $options = [
         'bitstring_padding' => '0',
+        'max_depth' => self::DEFAULT_MAX_DEPTH,
     ];
 
     /**
@@ -133,6 +140,13 @@ class BerEncoder implements EncoderInterface
      * @var string|null
      */
     protected $binary;
+
+    /**
+     * The nesting level of the constructed type currently being decoded.
+     *
+     * @var int
+     */
+    private $depth = 0;
 
     /**
      * @param array $options
@@ -284,6 +298,9 @@ class BerEncoder implements EncoderInterface
         if (isset($options['bitstring_padding']) && is_string($options['bitstring_padding'])) {
             $this->options['bitstring_padding'] = $options['bitstring_padding'];
         }
+        if (isset($options['max_depth']) && is_int($options['max_depth']) && $options['max_depth'] > 0) {
+            $this->options['max_depth'] = $options['max_depth'];
+        }
 
         return $this;
     }
@@ -302,6 +319,7 @@ class BerEncoder implements EncoderInterface
         $this->binary = $binary;
         $this->lastPos = null;
         $this->pos = 0;
+        $this->depth = 0;
         $this->maxLen = strlen($this->binary);
     }
 
@@ -1223,15 +1241,25 @@ class BerEncoder implements EncoderInterface
      * @return array
      * @throws EncoderException
      * @throws PartialPduException
+     * @throws PduDepthException
      */
     protected function decodeConstructedType($length)
     {
+        # An encoder that extends this one may define its own options without it.
+        $maxDepth = $this->options['max_depth'] ?? self::DEFAULT_MAX_DEPTH;
+        if (++$this->depth > $maxDepth) {
+            throw new PduDepthException(sprintf(
+                'The constructed type nesting depth exceeds the maximum allowed depth of %d.',
+                $maxDepth
+            ));
+        }
         $children = [];
         $endAt = $this->pos + $length;
 
         while ($this->pos < $endAt) {
             $children[] = $this->decodeBytes();
         }
+        --$this->depth;
 
         return $children;
     }
