@@ -93,6 +93,11 @@ class BerEncoder implements EncoderInterface
     private const MAX_TAG_NUMBER_OCTETS = 64;
 
     /**
+     * Incomplete parts this long or longer share their buffer instead of copying it.
+     */
+    private const SHARED_PART_LENGTH = 1024;
+
+    /**
      * More than LDAP, SNMP, or X.509 need.
      */
     private const DEFAULT_MAX_DEPTH = 128;
@@ -180,8 +185,11 @@ class BerEncoder implements EncoderInterface
     public function complete(IncompleteType $type, int $tagType, array $tagMap = []): AbstractType
     {
         $lastPos = $this->lastPos;
-        $this->startEncoding($type->getValue(), $tagMap);
-        $newType = $this->decodeBytes(false, $tagType, $this->maxLen, $type->getIsConstructed(), AbstractType::TAG_CLASS_UNIVERSAL);
+        $this->startEncoding($type->getBuffer(), $tagMap);
+        # Decoded in place, bounded to the part.
+        $this->pos = $type->getOffset();
+        $this->maxLen = $this->pos + $type->getLength();
+        $newType = $this->decodeBytes(false, $tagType, $type->getLength(), $type->getIsConstructed(), AbstractType::TAG_CLASS_UNIVERSAL);
         $this->stopEncoding();
         $newType->setTagNumber($type->getTagNumber())
             ->setTagClass($type->getTagClass());
@@ -408,7 +416,10 @@ class BerEncoder implements EncoderInterface
             }
 
             if ($tagType === null) {
-                $type = new IncompleteType(substr($this->binary, $this->pos, $length), $tagNumber, $class, $isConstructed);
+                # A small part is cheaper to copy than to share.
+                $type = $length < self::SHARED_PART_LENGTH
+                    ? new IncompleteType(substr($this->binary, $this->pos, $length), $tagNumber, $class, $isConstructed)
+                    : IncompleteType::within($this->binary, $this->pos, $length, $tagNumber, $class, $isConstructed);
                 $this->pos += $length;
 
                 return $type;
