@@ -367,11 +367,21 @@ class BerEncoder implements EncoderInterface
                 }
             }
 
+            # Only the root can be partial. A child must fit in its parent, which has fully arrived.
+            if ($this->pos >= $this->maxLen) {
+                if ($isRoot) {
+                    throw new PartialPduException('Not enough data to decode the length.');
+                }
+                throw new EncoderException('Not enough data to decode the length of the element.');
+            }
             $length = ord($this->binary[$this->pos++]);
             if ($length === 128) {
                 throw new EncoderException('Indefinite length encoding is not currently supported.');
             }
             if ($length > 128) {
+                if (!$isRoot && ($length & ~0x80) > ($this->maxLen - $this->pos)) {
+                    throw new EncoderException('Not enough data to decode the length of the element.');
+                }
                 $length = $this->decodeLongDefiniteLength($length);
             }
             $tagType = ($class === AbstractType::TAG_CLASS_UNIVERSAL) ? $tagNumber : ($this->tmpTagMap[$class][$tagNumber] ?? null);
@@ -1259,10 +1269,14 @@ class BerEncoder implements EncoderInterface
         }
         $children = [];
         $endAt = $this->pos + $length;
+        $maxLen = $this->maxLen;
+        # Each child is held to the length of its parent.
+        $this->maxLen = $endAt;
 
         while ($this->pos < $endAt) {
             $children[] = $this->decodeBytes();
         }
+        $this->maxLen = $maxLen;
         --$this->depth;
 
         return $children;
